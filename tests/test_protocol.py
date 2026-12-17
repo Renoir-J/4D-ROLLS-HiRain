@@ -185,6 +185,20 @@ class Evaluation(unittest.TestCase):
         self.assertEqual(a["legacy"]["support"], [0, 1, 0])
         self.assertIsNone(a["legacy"]["iou"][2])
 
+    def test_subtract_at_count_level(self):
+        g = Grid((0, 0, 0), (2, 1, 1), .4)
+        total, part = Metrics(g), Metrics(g)
+        y = np.array([0, 3])[:, None, None]
+        for m in (total, part):
+            m.update(y, y, y > 0)
+        total.update(y, np.zeros_like(y), np.zeros_like(y))
+        self.assertEqual(total.result()["full"]["sc"]["miou"], .5)
+        x = total.excluding(part).result()["full"]
+        self.assertEqual(x["sc"]["miou"], 0)
+        self.assertEqual(x["coverage"]["total"], 2)
+        with self.assertRaises(ValueError):
+            part.excluding(total)
+
     def test_windows(self):
         d = windows(Grid(**config("configs/base.json")["grid"]))
         self.assertEqual(d["25.6"], np.s_[:64, 32:96, :])

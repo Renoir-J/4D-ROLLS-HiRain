@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from PIL import Image, ImageDraw
 
-from rolls.common import environment, file_hash, read_json, write
+from rolls.common import digest, environment, file_hash, read_json, write
 from rolls.data.hirain import batch_points
 from rolls.data.nuscenes import read_radar
 from rolls.data.prepared import Prepared
@@ -17,6 +17,10 @@ from rolls.eval.geometry import aggregate, render
 from rolls.eval.profile import profile
 from rolls.eval.ssc import Metrics, counts, summarize
 from rolls.infer import predict, decode, export
+
+
+# All ten official nuScenes mini scenes. Neither split's weights are shared.
+MINI = {f"scene-{n:04d}" for n in (61, 553, 655, 757, 796, 1077, 1094, 1100, 103, 916)}
 
 
 @torch.inference_mode()
@@ -121,6 +125,8 @@ def evaluate(ds, name, device, *, geometry=False, exports=False, bench=False, ra
         raise RuntimeError(checks)
     binary = model.mode == "binary"
     metric = Metrics(ds.grid, binary)
+    is_full = (ds.root/"protocol.json").exists() and read_json(ds.root/"protocol.json")["version"] == "v1.0-trainval"
+    excluded = Metrics(ds.grid, binary) if is_full else None
     frames, geom, scenes, worst = [], [], {}, {}
     for i, row in enumerate(rows):
         token = row["id"]
@@ -132,6 +138,8 @@ def evaluate(ds, name, device, *, geometry=False, exports=False, bench=False, ra
         y = f["target"]
         valid = (y != 255) & f["legacy"]
         metric.update(y, pred, result["geometry"], f["legacy"], f["pseudo"])
+        if is_full and row["scene"] in MINI:
+            excluded.update(y, pred, result["geometry"], f["legacy"], f["pseudo"])
         if exports:
             export(directory/"predictions", token, result)
         scene = row["scene"]
@@ -160,6 +168,13 @@ def evaluate(ds, name, device, *, geometry=False, exports=False, bench=False, ra
                   scene_sc={k: summarize(v) for k, v in scenes.items()}, worst=worst,
                   geometry=aggregate(geom) if geometry else None)
     write(directory/"frames.json", frames)
+    if is_full:
+        clean = [r for r in frames if r["scene"] not in MINI]
+        result["outside_mini"] = dict(frames=len(clean), scenes=len(set(scenes)-MINI),
+                                      excluded=sorted(set(scenes) & MINI),
+                                      hash=digest(sorted(r["id"] for r in clean)),
+                                      metrics=metric.excluding(excluded).result(),
+                                      geometry=aggregate([r["geometry"] for r in clean]) if geometry else None)
     if bench:
         result["profile"] = profile(model, ds, device, reader)
     write(directory/"evaluation.json", result)

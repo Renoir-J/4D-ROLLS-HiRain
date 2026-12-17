@@ -171,6 +171,20 @@ def final(ds):
             raise ValueError("Incomplete or overlapping sensor inputs")
         radar_note += " " + coverage["note"]
     initial = "mini 的场景属于 trainval 子集，已用于工程联调和模型选择规则开发。完整集评估时，保留其官方归属。"
+    sensitivity = ""
+    if title == "v1.0-trainval":
+        alt = [r["outside_mini"] for r in (s1, s2, joint)]
+        if len({r["hash"] for r in alt}) != 1 or alt[0]["scenes"] != 146:
+            raise ValueError("Inconsistent pilot-exclusion analysis")
+        compare = []
+        for records, scope in (([s1, s2, joint], "官方验证集"), (alt, "剔除 mini 场景")):
+            a, b, c = [r["metrics"]["full"] for r in records]
+            compare.append([scope, records[0]["frames"], pct(a["threshold"]["iou"][1]),
+                            pct(b["threshold"]["iou"][1]), pct(c["sc"]["iou"][1]), pct(c["native"]["miou"])])
+        sensitivity = f"""**联调场景敏感性分析**　完整集模型均独立初始化，未加载 mini 权重。mini 训练中的 scene-0553、scene-0796 和 mini 验证中的 scene-0103、scene-0916 出现在官方验证集。下表固定检查点和阈值，额外排除这四个场景，直接对剩余 146 个场景的混淆矩阵重新归约。
+
+{table(["范围", "帧数", "Stage 1 IoU", "Stage 2 IoU", "联合 SC", "联合占用类均值"], compare)}
+"""
     geometry_delta = val["iou"][1] - s1["metrics"]["full"]["threshold"]["iou"][1]
     metadata = s2["environment"]
     text = f"""{protocol(ds)}
@@ -184,6 +198,8 @@ def final(ds):
 **评测边界**　车辆坐标，五雷达各一个关键帧，XYZ 输入，未累积历史扫描。推理仅依赖雷达、标定与位姿。单帧 LiDAR 回波配合 lidarseg 去除噪声和自车，将射线穿过的可观测体素当作空闲，终点当作占用，忽略其他区域。原始 1–8 与 14–23 归前景，9–13 与 28–30 归障碍物，24–27 归地面。冲突保留较粗监督。{initial}
 
 **高度信息**　{radar_note}
+
+{sensitivity}
 
 **本地测速**　{metadata['gpu']}，{joint['profile']['precision']}，batch 1，XYZ {ds.grid.shape}，分块 {ds.cfg['chunk']}。预热 20 次，逐次同步 100 次。network 含网络编码、整图查询与概率。end_to_end 另含 {joint['profile']['input']}、ROI、拷贝、硬解码与回传，不含写盘。显存为框架峰值分配量。
 

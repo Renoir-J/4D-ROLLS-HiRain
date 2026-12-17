@@ -96,3 +96,15 @@ class Metrics:
                 row["obstacle_as_ground"] = ratio(m[1, 3], m[1].sum())
             out[key] = row
         return out
+
+    def excluding(self, subset):
+        """Remove a true subset at count level, never subtract IoUs."""
+        import copy
+        remainder = copy.deepcopy(self)
+        for key, matrices in remainder.cms.items():
+            for name, cm in matrices.items():
+                cm -= subset.cms[key][name]
+                if (cm < 0).any():
+                    raise ValueError("Not a subset of this evaluation")
+            remainder.coverage[key] -= subset.coverage[key]
+        return remainder
