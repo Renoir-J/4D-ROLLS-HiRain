@@ -1,8 +1,6 @@
 """Resumable download of nuScenes public keyframes, verifying S3 multipart ETags."""
 import argparse
 import hashlib
-import json
-import os
 import shutil
 import tarfile
 import time
@@ -36,7 +34,7 @@ def download(path, size, etag, workers):
         lo, hi = i * step, min(size, (i+1)*step) - 1
         req = urllib.request.Request(BUCKET + "public/v1.0/" + path.name, headers={
             "Range": f"bytes={lo}-{hi}", "If-Match": '"' + etag + '"'})
-        for attempt in range(8):
+        for attempt in range(20):
             try:
                 with urllib.request.urlopen(req, timeout=75) as res:
                     if res.status != 206 or res.headers["Content-Range"] != f"bytes {lo}-{hi}/{size}":
@@ -50,20 +48,27 @@ def download(path, size, etag, workers):
                 return i
             except Exception as exc:
                 print(path.name, i, type(exc).__name__, str(exc)[:120], flush=True)
-                if attempt == 7:
+                if attempt == 19:
                     raise
-                time.sleep(min(2**attempt, 20))
+                time.sleep(min(2**attempt, 45))
     if not path.exists():
         done = set(map(int, progress.read_text().split())) if progress.exists() else set()
         start, count = time.monotonic(), 0
+        failures = []
         with ThreadPoolExecutor(workers) as pool, progress.open("a") as journal:
             for fut in as_completed([pool.submit(fetch, i) for i in range(n) if i not in done]):
-                i = fut.result()
+                try:
+                    i = fut.result()
+                except Exception as exc:
+                    failures.append(exc)
+                    continue
                 print(i, file=journal, flush=True)
                 done.add(i)
                 count += min(step, size - step*i)
                 if len(done) % 10 == 0 or len(done) == n:
                     print(path.name, len(done), "/", n, round(count/1e6/(time.monotonic()-start), 2), "MB/s", flush=True)
+        if failures:
+            raise failures[0]
     p = path if path.exists() else tmp
     verify(p, size, etag)
     if p == tmp:
