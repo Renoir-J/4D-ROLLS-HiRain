@@ -5,6 +5,7 @@ from pathlib import Path
 
 from rolls.common import file_hash, read_json
 from rolls.data.prepared import Prepared
+from rolls.eval.paired import scene_comparison
 from rolls.report import fmt, report, table
 from tools.dashboard import dashboard
 
@@ -77,6 +78,14 @@ def geometry(ds):
         depth.append([stage, fmt(g["cd"]), fmt(g["mae"]), fmt(g["rmse"]), fmt(g["absrel"]), pct(g["miss"]),
                       g["hits"], g["rays"], g["frames_cd"]])
     s1, s2 = (d["metrics"]["full"]["threshold"]["iou"][1] for d in data.values())
+    paired = scene_comparison(data["stage1"], data["stage2"])
+    raw1, raw2 = (pct(d["metrics"]["full"]["sc"]["iou"][1]) for d in data.values())
+    spread = ""
+    if paired["interval95"] and paired["scenes"] >= 10:
+        lo, hi = paired["interval95"]
+        spread = (f"将整个场景配对、有放回抽样 {paired['draws']:,} 次，每次先累加混淆矩阵再求 IoU 差。"
+                  f"有效抽样 {paired['valid_draws']:,} 次，增量的 95% 分位区间为 {100*lo:+.2f} 至 "
+                  f"{100*hi:+.2f} 个百分点。仅描述当前权重下的场景抽样差异，未估计不同训练种子的影响。")
     far = [r["metrics"].get("far", {}).get("threshold") for r in data.values()]
     distance = ""
     if all(far):
@@ -93,6 +102,10 @@ def geometry(ds):
 
 {distance}
 
+**分场景复核**　{paired['scenes']} 个场景中，Stage 2 相对 Stage 1 的非空 IoU 上升 {paired['improved']} 个，持平 {paired['tied']} 个，下降 {paired['declined']} 个，无法计算 {paired['undefined']} 个。{spread}
+
+两阶段都直接取二类概率最大值时，IoU 从 {raw1} 变为 {raw2}。该诊断不使用开发集阈值。Stage 2 同时增加训练步数和教师监督，差值不能单独归因于蒸馏。
+
 {table(["模型", "CD m", "MAE m", "RMSE m", "AbsRel", "未命中", "命中", "射线", "有效 CD 帧"], depth)}
 
 {notes}。从 LiDAR 原点沿实测方向自 0.5 m 起，每 0.2 m 取首个超过阈值的体素，直到离开网格。深度误差只计命中射线，未命中单列。CD 为双向欧氏最近邻均值的半和，再按有效帧等权平均。召回变化会改变参与误差统计的样本，需同时观察未命中率。
@@ -102,7 +115,8 @@ def geometry(ds):
 Stage 1 以偏移 {ds.cfg['ray_offset']} m 的连续查询对和两级最高高度监督，每帧采样 {ds.cfg['pairs']} 对，数量不足时有放回采样。LiDAR 教师只见训练场景，利用回波对和可见体素学习几何。Stage 2 在原几何损失外，对成对查询及已观测体素做软 BCE。冻结前后参数指纹相同。原文未固定的实现选择见配置、训练日志与 README。
 
 [Stage 1 逐帧数据](../stage1/frames.json) · [Stage 2 逐帧数据](../stage2/frames.json) · [推理权重](../stage2/radar.pt)"""
-    report(ds.root, "G4", "两阶段几何复现", "训练与验证完成", text, dict(results=data, teacher_frozen=True))
+    report(ds.root, "G4", "两阶段几何复现", "训练与验证完成", text,
+           dict(results=data, teacher_frozen=True, paired=paired))
 
 
 def semantic_row(name, r):
