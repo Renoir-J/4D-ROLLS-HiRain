@@ -164,6 +164,12 @@ def final(ds):
     title = raw.get("version", "本地数据")
     radar_path = ds.root/"reports/radar.json"
     radar_note = read_json(radar_path)["note"] if radar_path.exists() else "原始雷达高度字段尚未单独复核。"
+    coverage_file = ds.root/"reports/coverage.json"
+    if coverage_file.exists():
+        coverage = read_json(coverage_file)
+        if coverage["missing"] or coverage["leakage"]:
+            raise ValueError("Incomplete or overlapping sensor inputs")
+        radar_note += " " + coverage["note"]
     initial = "mini 的场景属于 trainval 子集，已用于工程联调和模型选择规则开发。完整集评估时，保留其官方归属。"
     geometry_delta = val["iou"][1] - s1["metrics"]["full"]["threshold"]["iou"][1]
     metadata = s2["environment"]
