@@ -68,6 +68,7 @@ python -m tools.semantics runs/trainval joint direct conditional
 python -m rolls.eval.validate runs/trainval probe joint binary direct conditional direct_dev conditional_dev --raw-root local/nuscenes
 python -m rolls.eval.validate runs/trainval joint_dev --raw-root local/nuscenes --exports --bench
 python -m tools.verify_export runs/trainval joint_dev --raw-root local/nuscenes
+python -m tools.bundle runs/trainval
 python -m tools.accept runs/trainval
 ~~~
 

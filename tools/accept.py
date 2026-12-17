@@ -169,7 +169,7 @@ def semantics(ds):
             raise ValueError(f"Non-reproducible predictions for {s}")
     dedup = ("、".join(identical) + " 的两种选择规则给出了相同权重。复跑的混淆矩阵一致，表中只保留 dev 行。"
              if identical else "")
-    summary = table(["模型", "权重步数", "硬标签 SC", "阈值 SC", "FG", "BG", "兼容均值", "Free", "Obstacle",
+    summary = table(["模型", "权重步数", "硬标签 SC", "阈值 SC", "兼容 FG", "兼容 BG", "兼容均值", "Free", "Obstacle",
                      "Foreground", "Ground", "占用类均值"], [semantic_row(k, r) for k, r in results.items()
                                                          if k not in identical])
     desc = ("mini 初次按整体损失选权重后出现障碍物召回为零，补充了按开发集占用类均值选择的探索结果。"
@@ -184,6 +184,8 @@ def semantics(ds):
 {summary}
 
 **联合模型选择**　{choice['selected']}，只用开发集打分。所有指标先累计混淆矩阵。硬标签 SC 来自四类概率最大类映射，阈值 SC 独立使用占用概率。二值模型的硬标签 SC 使用二类 argmax。
+
+兼容 FG 与原生 Foreground 的数值可能略有不同。兼容口径还纳入只有合并背景标注的体素，在这些位置预测前景会计入误报。原生四类仅在有细标注的体素上评估。
 
 {selection}
 
@@ -207,6 +209,24 @@ def final(ds):
     if available["G1"]["results"]["hash"] != ds.hash or available["G3"]["results"]["split"] != ds.hash:
         raise ValueError("Earlier gate used a different dataset")
     s1, s2, joint = [record(ds, s) for s in ("stage1", "stage2", "joint_dev")]
+    geo = available["G4"]["results"]
+    sem = available["G5"]["results"]
+    if any(prior["results"][r["name"]] != r for prior, r in [(geo, s1), (geo, s2), (sem, joint)]):
+        raise ValueError("Rerun G4 and G5 after changing the evaluations")
+    direct, conditional = [sem["results"][s]["metrics"]["full"]["native"] for s in ("direct_dev", "conditional_dev")]
+    paired = geo["paired"]
+    bundle, download = None, ""
+    if (ds.root/"bundle.json").exists():
+        bundle = read_json(ds.root/"bundle.json")
+        if file_hash(ds.root/bundle["archive"]) != bundle["sha256"]:
+            raise ValueError("Archive checksum mismatch")
+        for name, stage in [("geometry.pt", "stage2"), ("four_classes.pt", "joint_dev")]:
+            entry = bundle["weights"][name]
+            if (entry["split"] != ds.hash or entry["stage"] != stage or
+                    entry["sha256"] != file_hash(ds.root/stage/"radar.pt")):
+                raise ValueError(f"Deployment weights mismatch for {stage}")
+        download = (f"[纯雷达推理包](../{bundle['archive']}) · [校验清单](../bundle.json) · "
+                    "[分帧输出](../joint_dev/predictions) · [离线交互页](index.html)")
     val = s2["metrics"]["full"]["threshold"]
     m = joint["metrics"]["full"]
     timing = []
@@ -249,14 +269,22 @@ def final(ds):
 {table(["范围", "帧数", "Stage 1 IoU", "Stage 2 IoU", "联合 SC", "联合占用类均值"], compare)}
 """
     geometry_delta = val["iou"][1] - s1["metrics"]["full"]["threshold"]["iou"][1]
+    far_note = ""
+    if all("far" in r["metrics"] for r in (s1, s2)):
+        far1, far2 = [pct(r["metrics"]["far"]["threshold"]["recall"][1]) for r in (s1, s2)]
+        far_note = f"前向 25.6 m 以外的召回率从 {far1} 变为 {far2}。"
     metadata = s2["environment"]
     text = f"""{protocol(ds)}
 
-**两阶段重建**　独立验证中，Stage 1 的占用 IoU 为 {pct(s1['metrics']['full']['threshold']['iou'][1])}，Stage 2 为 **{pct(val['iou'][1])}**，变化 {100*geometry_delta:+.2f} 个百分点。Stage 2 精确率 {pct(val['precision'][1])}、召回率 {pct(val['recall'][1])}，CD {fmt(s2['geometry']['cd'])} m，未命中率 {pct(s2['geometry']['miss'])}。误差和近远场见 [G4](G4.md)。
+{download}
+
+**两阶段重建**　Stage 1 的占用 IoU 为 {pct(s1['metrics']['full']['threshold']['iou'][1])}，Stage 2 为 **{pct(val['iou'][1])}**，变化 {100*geometry_delta:+.2f} 个百分点。{paired['scenes']} 个验证场景中有 {paired['improved']} 个上升。Stage 2 精确率 {pct(val['precision'][1])}、召回率 {pct(val['recall'][1])}，CD {fmt(s2['geometry']['cd'])} m，未命中率 {pct(s2['geometry']['miss'])}。{far_note}误差和近远场见 [G4](G4.md)。
 
 **四类扩展**　联合模型以四类 argmax 映射后的 SC IoU 为 **{pct(m['sc']['iou'][1])}**，占用类平均 IoU 为 **{pct(m['native']['miou'])}**。前景召回率 {pct(m['native']['recall'][2])}。按占用概率独立阈值化所得 SC IoU 为 {pct(m['threshold']['iou'][1])}，不替代硬标签主结果。[G5](G5.md) 同时列出未使用预训练的同预算模型。
 
-{table(["窗口 m", "SC", "FG", "BG", "兼容均值", "Ground", "Obstacle", "占用类均值"], scores)}
+**同预算对照**　从头训练的直接四类与条件语义模型，三种占用类 mIoU 分别为 {pct(direct['miou'])} 和 {pct(conditional['miou'])}，前景 IoU 分别为 {pct(direct['iou'][2])} 和 {pct(conditional['iou'][2])}。联合模型的前景 IoU 为 {pct(m['native']['iou'][2])}，包含额外预训练。三种模型均按开发集规则选权重，未根据验证集得分更换交付模型。
+
+{table(["窗口 m", "SC", "兼容 FG", "兼容 BG", "兼容均值", "Ground", "Obstacle", "占用类均值"], scores)}
 
 **评测边界**　车辆坐标，五雷达各一个关键帧，XYZ 输入，未累积历史扫描。推理仅依赖雷达、标定与位姿。单帧 LiDAR 回波配合 lidarseg 去除噪声和自车，将射线穿过的可观测体素当作空闲，终点当作占用，忽略其他区域。原始 1–8 与 14–23 归前景，9–13 与 28–30 归障碍物，24–27 归地面。冲突保留较粗监督。{initial}
 
@@ -291,7 +319,7 @@ def final(ds):
 [环境](G0.md) · [对齐](G1.md) · [回归](G2.md) · [单卡](G3.md) · [几何](G4.md) · [语义](G5.md)"""
     report(ds.root, "G6", title+" 复现与评测", "当前划分实测完成", text,
            dict(gates={k: v["status"] for k, v in available.items()}, data=ds.hash,
-                geometry=s2["geometry"], results=scores, timing=timing, errors=errors))
+                geometry=s2["geometry"], results=scores, timing=timing, errors=errors, bundle=bundle))
     dashboard(ds.root)
 
 

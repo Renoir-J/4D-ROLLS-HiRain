@@ -36,7 +36,7 @@ def inspect(out, root):
     totals = {k: sum(s[k] for s in stats.values()) for k in ("files", "finite", "nonfinite", "nonzero")}
     if totals["files"] != sum(protocol["frames"].values()) * len(RADARS):
         raise ValueError("Incomplete radar scan coverage")
-    note = (f"检查了 {totals['files']:,} 份原始雷达 PCD。{totals['finite']:,} 个有限 z 值中有 "
+    note = (f"按帧核查了 {totals['files']:,} 次原始雷达 PCD 引用。{totals['finite']:,} 个有限 z 值中有 "
             f"{totals['nonzero']:,} 个非零，另有 {totals['nonfinite']:,} 个非有限值。")
     if totals["finite"] and not totals["nonzero"]:
         note += "原始 z 均为零。对齐后高度来自外参和姿态。该实验可检验雷达几何学习，无法检验独立测高信息的增益。"
