@@ -36,6 +36,7 @@ def protocol(ds):
 
 def training(ds, stages):
     lines = []
+    retries = 0
     for stage in stages:
         settings = read_json(ds.root/stage/"settings.json")
         summary = read_json(ds.root/stage/"summary.json")
@@ -44,10 +45,16 @@ def training(ds, stages):
         logs = [json.loads(s) for s in (ds.root/stage/"steps.jsonl").read_text().splitlines()]
         if len(logs) != summary["completed"]:
             raise ValueError(f"Missing updates for {stage}")
+        repeated = sum(r.get("overflow_retries", 0) for r in logs)
+        retries += repeated
         lines.append([stage, len(logs), settings["batch"], settings["accumulation"], settings["lr"],
                       fmt(logs[0]["loss"]), fmt(logs[-1]["loss"]),
-                      fmt(max(r["peak_mib"] or 0. for r in logs), 1)])
-    return table(["模型", "更新", "批量", "累积", "学习率", "首步损失", "末步损失", "显存 MiB"], lines)
+                      fmt(max(r["peak_mib"] or 0. for r in logs), 1), repeated])
+    result = table(["模型", "更新", "批量", "累积", "学习率", "首步损失", "末步损失", "显存 MiB", "AMP 重试"], lines)
+    if retries:
+        result += (f"\n\n混合精度梯度溢出共触发 {retries} 次重试。训练器降低缩放系数并恢复采样器状态，"
+                   "使用同一组样本重新计算。更新数只包含成功执行优化器的步骤。")
+    return result
 
 
 def geometry(ds):
@@ -70,6 +77,11 @@ def geometry(ds):
         depth.append([stage, fmt(g["cd"]), fmt(g["mae"]), fmt(g["rmse"]), fmt(g["absrel"]), pct(g["miss"]),
                       g["hits"], g["rays"], g["frames_cd"]])
     s1, s2 = (d["metrics"]["full"]["threshold"]["iou"][1] for d in data.values())
+    far = [r["metrics"].get("far", {}).get("threshold") for r in data.values()]
+    distance = ""
+    if all(far):
+        distance = (f"远场召回从 {pct(far[0]['recall'][1])} 变为 {pct(far[1]['recall'][1])}，"
+                    f"误占从 {far[0]['matrix'][0][1]:,} 变为 {far[1]['matrix'][0][1]:,}。")
     limit = data["stage1"]["beam_limit"]
     notes = f"每帧最多等间隔取 {limit} 束" if limit else "逐帧使用全部范围内回波"
     head = "单帧五雷达" if ds.cfg.get("dataset") == "nuscenes" else "单帧雷达"
@@ -78,6 +90,8 @@ def geometry(ds):
 {head}几何网络的占用 IoU 从 **{pct(s1)}** 到 **{pct(s2)}**，变化 {(s2-s1)*100:+.2f} 个百分点。阈值在开发集按非空 IoU 冻结。近场为前向 0–25.6 m，远场为其余前向区域，侧向覆盖不变。
 
 {table(["模型", "窗口", "阈值", "IoU", "精确率", "召回率", "漏检", "误占"], rows)}
+
+{distance}
 
 {table(["模型", "CD m", "MAE m", "RMSE m", "AbsRel", "未命中", "命中", "射线", "有效 CD 帧"], depth)}
 
@@ -108,6 +122,10 @@ def semantics(ds):
             or check["max_difference"] > 1e-5 or file_hash(ds.root/"joint_dev"/"radar.pt") != check["model_sha256"]):
         raise ValueError("Export verification failed")
     choice = read_json(ds.root/"joint_dev"/"selection.json")
+    sampled = [[json.loads(s)["samples"] for s in (ds.root/k/"steps.jsonl").read_text().splitlines()]
+               for k in ("binary", "direct", "conditional")]
+    if not sampled[0] == sampled[1] == sampled[2]:
+        raise ValueError("Per-update supervision counts differ across matched-budget controls")
     m = model["metrics"]["full"]
     selection = table(["候选", "步数", "开发集占用类 mIoU", "Obstacle IoU", "Foreground IoU", "Ground IoU"],
                       [[c["weights"], c["step"], pct(c["miou"]), *map(pct, c["iou"][1:])] for c in choice["candidates"]])
@@ -127,6 +145,8 @@ def semantics(ds):
 {selection}
 
 {training(ds, ["probe", "joint", "binary", "direct", "conditional"])}
+
+三项从头训练的对照共核对 {len(sampled[0]):,} 步。各步六类监督的采样计数逐项一致。
 
 有效体素 {m['coverage']['total']}，细标注占 {pct(m['coverage']['fine_fraction'])}，四类有效数 {m['native']['support']}。前景召回 {pct(m['native']['recall'][2])}，地面误判为障碍物 {pct(m['ground_as_obstacle'])}，障碍物误判为地面 {pct(m['obstacle_as_ground'])}。合并背景与纯几何标签不进入四类指标。
 
