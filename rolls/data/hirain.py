@@ -128,7 +128,7 @@ def load_frame(root, rec, cfg):
 
 def batch_points(arrays, device):
     # Keep a masked padding row for an all-empty batch.
-    rows = [torch.from_numpy(a) for a in arrays]
+    rows = [torch.from_numpy(a if a.flags.writeable else a.copy()) for a in arrays]
     lengths = torch.tensor([len(a) for a in rows])
     if not lengths.max():
         rows[0] = torch.zeros(1, arrays[0].shape[-1])

@@ -33,7 +33,8 @@ class Prepared:
             meta = read_json(header)
             if meta["hash"] != self.hash:
                 raise ValueError("Stale packed files. Repack for the new dataset")
-            self.cache = np.memmap(self.root/"cache.bin", dtype=np.uint8, mode="c")
+            # Copy-on-write mappings can reserve the entire cache in the Windows commit limit.
+            self.cache = np.memmap(self.root/"cache.bin", dtype=np.uint8, mode="r")
             if len(self.cache) != meta["size"]:
                 raise ValueError("Incomplete cache")
             self.offsets = meta["offsets"]

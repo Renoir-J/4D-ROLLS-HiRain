@@ -64,6 +64,7 @@ class Pipeline(unittest.TestCase):
         pack(self.root)
         ds = Prepared(self.root)
         self.assertTrue(ds.offsets)
+        self.assertFalse(ds.training("test0")["radar"].flags.writeable)
         for name, array in ds.unpacked("test0").items():
             np.testing.assert_array_equal(ds.training("test0")[name], array)
         def fit(stage, init=None, **opts):
