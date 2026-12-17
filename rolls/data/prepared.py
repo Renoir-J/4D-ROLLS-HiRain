@@ -1,0 +1,44 @@
+"""On-disk split manifest. Radar artifacts and training-only arrays never share a file."""
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from rolls.common import digest, read_json
+from rolls.data.transforms import Grid
+from rolls.supervision.labels import IGNORE
+
+
+class Prepared:
+    def __init__(self, root):
+        self.root = Path(root)
+        meta = read_json(self.root / "prepared.json")
+        self.cfg, self.rows = meta["config"], meta["rows"]
+        self.grid = Grid(**self.cfg["grid"])
+        self.hash = digest(meta)
+        self.splits = {k: [] for k in ("train", "dev", "val", "test")}
+        seen, ids = {}, set()
+        for row in self.rows:
+            key = row["split"]
+            if (seen.setdefault(row["clip"], key) != key or row["id"] in ids
+                    or seen.setdefault(row.get("scene", row["clip"]), key) != key):
+                raise ValueError("Split overlap")
+            ids.add(row["id"])
+            self.splits[key].append(row)
+        self.hashes = {k: digest(sorted(r["id"] for r in v)) for k, v in self.splits.items()}
+
+    def radar(self, token):
+        return np.load(self.root / "radar" / (token + ".npy"), allow_pickle=False)
+
+    @lru_cache(maxsize=96)
+    def training(self, token):
+        with np.load(self.root / "labels" / (token + ".npz"), allow_pickle=False) as d:
+            return dict(radar=self.radar(token), **{k: d[k] for k in d.files})
+
+    def frame(self, token):
+        f = self.training(token)
+        target = np.full(self.grid.count, IGNORE, np.uint8)
+        target[f["linear"]] = f["labels"]
+        return dict(**f, target=target.reshape(self.grid.shape),
+                    legacy=np.unpackbits(f["legacy_bits"], count=self.grid.count).reshape(self.grid.shape).astype(bool),
+                    pseudo=np.unpackbits(f["pseudo_bits"], count=self.grid.count).reshape(self.grid.shape).astype(bool))
