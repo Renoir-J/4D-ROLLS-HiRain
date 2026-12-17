@@ -10,5 +10,6 @@ configs/**
 !rolls/**/*.py
 !tools/
 !tools/*.py
+!tools/acceptance.html
 !tests/
 !tests/*.py

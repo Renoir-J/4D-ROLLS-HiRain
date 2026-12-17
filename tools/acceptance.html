@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:">
+<title>4D-ROLLS · nuScenes 复现验收</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#f8f9f6,#12191d);--ink:light-dark(#152e34,#e5ede8);--sub:light-dark(#4e6569,#afc2c6);--accent:light-dark(#007868,#67dbc2);--blue:light-dark(#516c97,#97acdc);--line:color-mix(in srgb,var(--ink) 15%,transparent);--tone:color-mix(in srgb,var(--accent) 6%,var(--paper))}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.65 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1080px,93%);margin:36px auto 68px}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,44px);letter-spacing:-.04em;line-height:1.35;margin:18px 0 10px}h2{font-size:21px;margin-bottom:10px}header,section{border-bottom:1px solid var(--line);padding-bottom:28px}section,footer{margin-top:28px}
+.row{display:flex;gap:18px;justify-content:space-between;align-items:center;flex-wrap:wrap}.small,small{font-size:13px;color:var(--sub)}.kicker{font:bold 13px Consolas,monospace;letter-spacing:.09em;color:var(--accent)}a{color:var(--accent);text-underline-offset:4px}
+button,select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:8px 12px;min-height:44px}button[aria-pressed=true]{background:var(--ink);color:var(--paper);font-weight:600}nav{display:flex;gap:5px;flex-wrap:wrap}button:hover{border-color:var(--accent)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);margin-top:24px;gap:20px}.stats>div{border-left:2px solid var(--line);padding-left:16px}.value{display:block;line-height:1.3;font-size:clamp(24px,3.6vw,42px);font-weight:600;letter-spacing:-.025em}
+#comparison{display:grid;grid-template-columns:repeat(3,1fr);gap:32px;padding:22px 0}.barline{display:grid;grid-template-columns:46px 1fr 70px;align-items:center;margin-top:12px;font-size:14px}.barline strong{text-align:right;font-weight:600}.track{height:11px;background:var(--line)}.fill{height:100%}
+.tablebox{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{text-align:right;border-bottom:1px solid var(--line);padding:12px 10px}th{font-size:13px;font-weight:500;color:var(--sub)}th:first-child,td:first-child{text-align:left;padding-left:4px}th:last-child,td:last-child{padding-right:4px}tbody tr:last-child td{border:0}tr.highlight{background:var(--tone)}
+.split{display:grid;grid-template-columns:minmax(225px,.8fr) minmax(275px,1.2fr);gap:44px;align-items:start}.split img{width:100%;max-width:540px;display:block;margin:auto}#sceneDetails{margin:20px 0;overflow-wrap:anywhere}#sceneDetails b{font-size:24px}#sceneDetails p{margin:10px 0}#model{font-size:13px}
+footer{overflow-wrap:anywhere}.links{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px}.muted{color:var(--sub)}.rule{color:var(--accent);font-weight:600}
+@media(max-width:720px){main{margin-top:20px}.stats,#comparison,.split{grid-template-columns:1fr;gap:16px}.stats>div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}.stats small{flex-basis:100%}h2{font-size:19px}button{font-size:14px;padding:7px}td,th{padding:9px 7px}#comparison{padding-top:15px}.split img{max-width:430px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="row"><span class="kicker">4D-ROLLS &nbsp; / &nbsp; REPRODUCTION</span><span id="version" class="small"></span></div>
+<h1>雷达占用预测 · 验证集实测</h1>
+<p id="scope" class="muted"></p>
+<div class="stats" id="overview"></div>
+</header>
+<section>
+<div class="row"><h2>几何预测</h2><nav id="regions" aria-label="距离窗口"></nav></div>
+<div id="comparison" aria-live="polite"></div>
+<p id="sample" class="small"></p>
+<div class="tablebox"><table><thead><tr><th>全域射线</th><th>CD / m</th><th>MAE / m</th><th>RMSE / m</th><th>AbsRel</th><th>未命中</th></tr></thead><tbody id="depth"></tbody></table></div>
+<p class="small">只对命中射线计算深度误差。CD 使用双向欧氏距离，先按帧计算再取均值。</p>
+</section>
+<section>
+<h2>同一窗口下的语义表现</h2>
+<div class="tablebox"><table><thead><tr><th>训练方法</th><th>SC IoU</th><th>FG IoU</th><th>BG IoU</th><th>障碍物</th><th>前景</th><th>地面</th><th>占用类均值</th></tr></thead><tbody id="sem"></tbody></table></div>
+<p class="small">SC 来自硬标签映射。FG、BG 为兼容口径，右侧三类只用细标注。前两行为同预算对照，联合微调另含预训练与固定特征学习。</p>
+</section>
+<section class="split">
+<div><h2>按场景检查错误</h2><label for="scene" class="small">联合模型 · 各场景 SC 最低的验证帧</label><p><select id="scene"></select></p><div id="sceneDetails" aria-live="polite"></div><p class="small">俯视图中绿色表示命中，橙色表示误占，粉色表示漏检。相同平面位置优先显示漏检。图像纵轴为左向，横轴为前向。</p></div>
+<img id="map" alt="当前场景的误占和漏检俯视图">
+</section>
+<section>
+<h2>单卡推理</h2><p id="hardware" class="small"></p>
+<div class="tablebox"><table><thead><tr><th>计时范围</th><th>P50 / ms</th><th>P95 / ms</th><th>FPS</th><th>峰值 / MiB</th></tr></thead><tbody id="timing"></tbody></table></div>
+<p class="small" id="deployment"></p></section>
+<footer><p class="small" id="split"></p><div class="links" id="links"></div></footer>
+</main>
+<script id="evidence" type="application/json">{{DATA}}</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const D=JSON.parse(el("evidence").textContent), M=D.models;
+const fmt=(x,n=2)=>x==null?"NA":x.toFixed(n), pct=x=>x==null?"NA":fmt(100*x)+"%";
+const num=x=>x.toLocaleString("zh-CN");
+function node(tag, value, parent, className){
+ const t=document.createElement(tag);
+ if(value!=null)t.textContent=value;
+ if(className)t.className=className;
+ parent.appendChild(t);
+ return t;
+}
+function record(id,cells,focus=false){
+ const tr=node("tr",null,el(id),focus?"highlight":"");
+ cells.forEach(c=>node("td",c,tr));
+}
+el("version").textContent="nuScenes "+D.version+"  /  "+num(D.frames.val)+" 帧验证";
+el("scope").textContent=(D.version.endsWith("mini")?"小样本诊断。":"")+"五路单帧雷达 · 0.4 m 网格 · 单帧 LiDAR 可观测体素。未采用稠密 16 类评测协议。";
+const geom=M.stage2.windows.full.threshold.iou[1],first=M.stage1.windows.full.threshold.iou[1];
+const delta=100*(geom-first);
+for(const [k,v,n] of [["Stage 2 占用 IoU",pct(geom),"比 Stage 1 "+(delta>0?"+":"")+fmt(delta)+" 个百分点"],["联合模型占用类 mIoU",pct(M.joint_dev.windows.full.native.miou),"平均障碍物、前景和地面"],["联合模型端到端 P95",fmt(M.joint_dev.timing.end_to_end.p95_ms)+" ms","包含原始雷达读取与回传"]]){
+ const a=node("div",null,el("overview"));node("span",k,a);node("span",v,a,"value");node("small",n,a);
+}
+function region(k){
+ for(const b of el("regions").children)b.setAttribute("aria-pressed",String(b.dataset.window===k));
+ const box=el("comparison");box.replaceChildren();
+ for(const [id,t] of [["iou","非空 IoU"],["precision","精确率"],["recall","召回率"]]){
+  const g=node("div",null,box);node("b",t,g);
+  for(const [name,short,color] of [["stage1","S1","--blue"],["stage2","S2","--accent"]]){
+   const v=M[name].windows[k].threshold[id][1];const line=node("div",null,g,"barline");node("span",short,line);
+   const fill=node("div",null,node("div",null,line,"track"),"fill");fill.style.width=(100*(v||0))+"%";fill.style.background="var("+color+")";node("strong",pct(v),line);
+  }
+ }
+ el("sample").textContent=num(M.stage2.windows[k].coverage.total)+" 个有效体素。开发集冻结阈值为 S1 "+M.stage1.threshold+"、S2 "+M.stage2.threshold+"。近场与远场以 25.6 m 划分，均保留全侧向范围。";
+ el("sem").replaceChildren();
+ for(const [key,label] of [["direct_dev","四类直接分类"],["conditional_dev","条件语义"],["joint_dev","联合微调"]]){
+  const r=M[key].windows[k];
+  record("sem",[label,...[r.sc.iou[1],r.legacy.iou[2],r.legacy.iou[1],...r.native.iou.slice(1),r.native.miou].map(pct)],key==="joint_dev");
+ }
+}
+for(const [name,key] of [["全域","full"],["近场","near"],["远场","far"],["12.8 m","12.8"],["25.6 m","25.6"]]){
+ if(!M.stage1.windows[key])continue;
+ const b=node("button",name,el("regions"));b.dataset.window=key;b.type="button";b.onclick=()=>region(key);
+}
+region("full");
+for(const [key,name] of [["stage1","Stage 1"],["stage2","Stage 2"]]){
+ const g=M[key].geometry;record("depth",[name,...[g.cd,g.mae,g.rmse,g.absrel].map(x=>fmt(x,4)),pct(g.miss)]);
+}
+function scene(){
+ const s=D.scenes[Number(el("scene").value)];if(!s)return;
+ const h=el("sceneDetails");h.replaceChildren();node("p",s.description,h);
+ node("b",pct(s.iou),h);node("span"," 场景 SC IoU",h);node("p","最差帧 "+pct(s.sc_iou)+" · 误占 "+num(s.false_positive)+" · 漏检 "+num(s.false_negative),h);node("small",s.id,h);
+ el("map").src="../joint_dev/errors/"+encodeURIComponent(s.scene)+".png";
+}
+D.scenes.forEach((s,i)=>{node("option",s.scene,el("scene")).value=String(i)});
+el("scene").onchange=scene;scene();
+el("hardware").textContent=D.hardware+" · batch 1 · AMP FP16 · 20 次预热，100 次同步测量";
+for(const [key,name] of [["stage2","Stage 2"],["joint_dev","联合模型"]]){
+ for(const [k,scope] of [["network","网络"],["end_to_end","端到端"]]){
+ const r=M[key].timing[k];record("timing",[name+" · "+scope,...[r.p50_ms,r.p95_ms,r.fps].map(x=>fmt(x)),fmt(r.peak_mib,1)]);
+ }}
+el("deployment").textContent=num(D.export.frames)+" 帧纯雷达复跑，"+num(D.export.files)+" 份文件，"+D.export.mismatches.length+" 个差异。整图与分块硬标签差异 "+num(D.export.hard_changes)+"。";
+el("split").textContent="训练 "+num(D.frames.train)+" 帧 · 开发 "+num(D.frames.dev)+" 帧 · 验证 "+num(D.frames.val)+" 帧 · 验证样本 SHA-256 "+D.hash;
+["环境","对齐","回归","单卡","几何","语义","总报告"].forEach((n,i)=>{node("a","G"+i+" "+n,el("links")).href="G"+i+".md"});
+</script>
+</body></html>

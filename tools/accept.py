@@ -6,6 +6,7 @@ from pathlib import Path
 from rolls.common import file_hash, read_json
 from rolls.data.prepared import Prepared
 from rolls.report import fmt, report, table
+from tools.dashboard import dashboard
 
 
 def pct(v):
@@ -202,6 +203,7 @@ def final(ds):
     report(ds.root, "G6", title+" 复现与评测", "当前划分实测完成", text,
            dict(gates={k: v["status"] for k, v in available.items()}, data=ds.hash,
                 geometry=s2["geometry"], results=scores, timing=timing, errors=errors))
+    dashboard(ds.root)
 
 
 if __name__ == "__main__":

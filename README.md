@@ -85,7 +85,7 @@ example.npy 为对齐到参考车辆坐标的 N×3 浮点 XYZ。也可传包含�
 
 ## 验收与边界
 
-本机每个实验的 reports 目录包含 G0–G6 的 Markdown 与机器可读 JSON、20 组叠图和逐场景错误样例链接。逐步损失、采样数与资源写到每个模型的 steps.jsonl。逐帧指标与各窗口混淆矩阵见 frames.json 和 evaluation.json。权重、数据、原始计划、定制路径与本机验收材料均不上传。
+本机每个实验的 reports 目录包含 G0–G6 的 Markdown 与机器可读 JSON、20 组叠图和逐场景错误样例链接。打开 reports/index.html 可离线切换距离窗口和场景，页面引用相邻模型目录的错误图。逐步损失、采样数与资源写到每个模型的 steps.jsonl。逐帧指标与各窗口混淆矩阵见 frames.json 和 evaluation.json。权重、数据、原始计划、定制路径与本机验收材料均不上传。
 
 [评测定义与实现差异](docs/protocol.md) · [自定义输入](docs/adapter.md) · [清单示例](manifests/example.jsonl)
 
