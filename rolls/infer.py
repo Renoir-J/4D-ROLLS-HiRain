@@ -7,7 +7,7 @@ import torch
 
 from rolls.common import read_json, write
 from rolls.data.hirain import batch_points, radar_only
-from rolls.engine.train import amp, load_network
+from rolls.runtime import amp, load_network
 from rolls.supervision.labels import export_ids
 
 
@@ -44,8 +44,6 @@ if __name__ == "__main__":
     a = p.parse_args()
     device = torch.device(a.device)
     net, state = load_network(a.weights, device)
-    if state["stage"] == "teacher":
-        raise ValueError("Teacher is not a radar network")
     cfg = state["config"]
     if a.radar.suffix == ".json":
         points = radar_only(a.radar.parent, read_json(a.radar), cfg)

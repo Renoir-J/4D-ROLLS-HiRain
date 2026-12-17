@@ -80,6 +80,7 @@ def reproduce(out, raw, wait, batch):
         evaluate(stage)
     execute(out, "verify", "tools.verify_export", out, "joint_dev", "--raw-root", raw)
     execute(out, "g5", "tools.accept", out, "--gate", "G5")
+    execute(out, "bundle", "tools.bundle", out)
     execute(out, "g6", "tools.accept", out, "--gate", "G6")
     write(out/"progress.json", dict(phase="complete", completed=datetime.now().isoformat(), data=g1["hash"]))
     print("Complete", out/"reports/G6.md", flush=True)

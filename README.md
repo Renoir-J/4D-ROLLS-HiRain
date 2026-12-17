@@ -77,6 +77,8 @@ python -m tools.accept runs/trainval
 
 ## 独立部署
 
+`python -m tools.bundle runs/trainval` 将两个推理权重、纯推理模块和校验清单打包到实验目录。可在不含训练代码和教师网络的独立目录中使用。
+
 ~~~powershell
 python -m rolls.infer runs/trainval/stage2/radar.pt local/example.npy --out local/geometry
 python -m rolls.infer runs/trainval/joint_dev/radar.pt local/example.npy --out local/semantic

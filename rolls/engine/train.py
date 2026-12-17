@@ -17,26 +17,16 @@ from rolls.engine.losses import mean_valid, terms
 from rolls.engine.sampling import batch
 from rolls.models.heads import probabilities
 from rolls.models.tpv import TPV
+from rolls.runtime import amp, load_network
 from rolls.supervision.teacher import fingerprint, freeze, soft_targets
 
 MODES = dict(stage1="binary", stage2="binary", teacher="binary", binary="binary", direct="direct",
              conditional="conditional", probe="conditional", joint="conditional")
 
 
-def amp(device, enabled):
-    return torch.autocast(device.type, dtype=torch.float16, enabled=enabled and device.type == "cuda")
-
-
 def sync(device):
     if device.type == "cuda":
         torch.cuda.synchronize(device)
-
-
-def load_network(path, device):
-    state = checkpoint.load(path)
-    model = TPV(state["config"], state["mode"], state["stage"] == "teacher")
-    model.load_state_dict(state["model"])
-    return model.to(device).eval(), state
 
 
 @torch.no_grad()
