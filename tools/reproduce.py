@@ -39,6 +39,8 @@ def reproduce(out, raw, wait, batch):
             g1["split_hash"][k] != h for k, h in g0["hash"].items()):
         raise ValueError("Incomplete input or changed split")
     execute(out, "g2", "tools.regress", out)
+    if not (out/"reports/radar.json").exists():
+        execute(out, "radar", "tools.radar_audit", "--out", out, "--root", raw)
     execute(out, "pack", "tools.pack", out)
     execute(out, "g3", "tools.connectivity", out)
 

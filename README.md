@@ -57,6 +57,7 @@ mini 的 8 个官方训练场景中，按场景名排序的最后一个作开发
 
 ~~~powershell
 python -m tools.regress runs/trainval
+python -m tools.radar_audit
 python -m tools.connectivity runs/trainval
 python -m tools.fit runs/trainval --stages stage1 teacher stage2
 python -m rolls.eval.validate runs/trainval stage1 stage2 --raw-root local/nuscenes --bench

@@ -162,6 +162,8 @@ def final(ds):
                        worst["false_positive"], worst["false_negative"], f"[叠图](../joint_dev/errors/{scene}.png)"])
     raw = read_json(ds.root/"protocol.json") if (ds.root/"protocol.json").exists() else {}
     title = raw.get("version", "本地数据")
+    radar_path = ds.root/"reports/radar.json"
+    radar_note = read_json(radar_path)["note"] if radar_path.exists() else "原始雷达高度字段尚未单独复核。"
     initial = "mini 的场景属于 trainval 子集，已用于工程联调和模型选择规则开发。完整集评估时，保留其官方归属。"
     geometry_delta = val["iou"][1] - s1["metrics"]["full"]["threshold"]["iou"][1]
     metadata = s2["environment"]
@@ -174,6 +176,8 @@ def final(ds):
 {table(["窗口 m", "SC", "FG", "BG", "兼容均值", "Ground", "Obstacle", "占用类均值"], scores)}
 
 **评测边界**　车辆坐标，五雷达各一个关键帧，XYZ 输入，未累积历史扫描。推理仅依赖雷达、标定与位姿。单帧 LiDAR 回波配合 lidarseg 去除噪声和自车，将射线穿过的可观测体素当作空闲，终点当作占用，忽略其他区域。原始 1–8 与 14–23 归前景，9–13 与 28–30 归障碍物，24–27 归地面。冲突保留较粗监督。{initial}
+
+**高度信息**　{radar_note}
 
 **本地测速**　{metadata['gpu']}，{joint['profile']['precision']}，batch 1，XYZ {ds.grid.shape}，分块 {ds.cfg['chunk']}。预热 20 次，逐次同步 100 次。network 含网络编码、整图查询与概率。end_to_end 另含 {joint['profile']['input']}、ROI、拷贝、硬解码与回传，不含写盘。显存为框架峰值分配量。
 
