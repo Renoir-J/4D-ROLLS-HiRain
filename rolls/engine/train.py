@@ -1,5 +1,6 @@
 """Single-device AdamW with deterministic frame sampling and resumable updates."""
 import argparse
+import copy
 import json
 import math
 import time
@@ -106,7 +107,8 @@ def train(ds, stage, device, *, output=None, initial=None, teacher_file=None, re
     bs = batch_size or spec.get("batch", cfg["batch"])
     acc = accumulate or spec.get("accumulate", cfg["accumulate"])
     total = steps or spec.get("steps") or math.ceil(len(rows)*spec["epochs"]/(bs*acc))
-    interval = save_every or max(1, math.ceil(len(rows)/(bs*acc)) if "epochs" in spec else total//4)
+    interval = save_every or (max(1, total // 4) if overfit else max(
+        1, math.ceil(len(rows)/(bs*acc)) if "epochs" in spec else total//4))
     actual_lr = lr or spec["lr"]
     device = torch.device(device)
     torch.manual_seed(cfg["seed"])
@@ -158,8 +160,12 @@ def train(ds, stage, device, *, output=None, initial=None, teacher_file=None, re
     sync(device)
     epoch_n = len(rows)
     order = {}
+    step = start
+    retries = 0
     with log_file.open("a", encoding="utf8") as log:
-        for step in range(start+1, min(total, stop or total)+1):
+        while step < min(total, stop or total):
+            step += 1
+            sampler_before = copy.deepcopy(rng.bit_generator.state)
             if timing and step == 21 and device.type == "cuda":
                 torch.cuda.reset_peak_memory_stats(device)
             t0 = time.perf_counter()
@@ -183,18 +189,28 @@ def train(ds, stage, device, *, output=None, initial=None, teacher_file=None, re
                     sums[k] = sums.get(k, 0.) + v.detach()/acc
                 hist.scatter_add_(0, y.flatten().clamp_max(5), (y != 255).long().flatten())
             scaler.unscale_(opt)
-            norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 5., error_if_nonfinite=True)
+            norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 5., error_if_nonfinite=not enabled)
+            if not torch.isfinite(norm).item():
+                # Reuse exactly the same samples and do not count a failed update.
+                retries += 1
+                if not enabled or retries > 8:
+                    raise FloatingPointError(f"Repeated nonfinite gradients at update {step}")
+                scaler.update(new_scale=scaler.get_scale()/2)
+                rng.bit_generator.state = sampler_before
+                step -= 1
+                continue
             scaler.step(opt)
             scaler.update()
             sync(device)
             elapsed = time.perf_counter()-t0
             vals = {k: float(v) for k, v in sums.items()}
             row = dict(step=step, loss=sum(cfg["loss"][k]*v for k, v in vals.items()), components=vals,
-                       samples=hist.tolist(), grad_norm=float(norm), seconds=elapsed,
+                       samples=hist.tolist(), grad_norm=float(norm), seconds=elapsed, overflow_retries=retries,
                        peak_mib=torch.cuda.max_memory_allocated()/2**20 if device.type == "cuda" else None)
             if overfit:
                 yhat = probabilities(logits, mode).argmax(-1)
                 row["accuracy"] = float((yhat == y).float().mean())
+            retries = 0
             history.append(row)
             check = step % interval == 0 or step in (total, stop)
             if check:
@@ -203,6 +219,8 @@ def train(ds, stage, device, *, output=None, initial=None, teacher_file=None, re
                 score = dev if dev is not None else float(np.mean([h["loss"] for h in history[-min(interval, 40):]]))
                 improve = score < best
                 best = min(best, score)
+            save_now = check or step % 500 == 0
+            if save_now:
                 if teacher is not None and fingerprint(teacher) != teacher_sha:
                     raise RuntimeError("Teacher changed")
                 state = dict(model=model.state_dict(), optimizer=opt.state_dict(), scaler=scaler.state_dict(),
@@ -210,9 +228,9 @@ def train(ds, stage, device, *, output=None, initial=None, teacher_file=None, re
                              sampler=rng.bit_generator.state, step=step, best=best, run_hash=run_hash, split_hash=ds.hash,
                              config=cfg, stage=stage, mode=mode, training_split="train", teacher_sha=teacher_sha)
             print(json.dumps(row, allow_nan=False), file=log, flush=True)
-            if check:
+            if save_now:
                 checkpoint.save(last, state)
-                if improve:
+                if check and improve:
                     checkpoint.save(root / "best.pt", state)
             if check or step == 1 or step % 100 == 0:
                 print(stage, step, "/", total, "loss", round(row["loss"], 5), "time", round(elapsed, 3),

@@ -1,5 +1,5 @@
 """On-disk split manifest. Radar artifacts and training-only arrays never share a file."""
-from functools import lru_cache
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +27,7 @@ class Prepared:
             self.splits[key].append(row)
         self.hashes = {k: digest(sorted(r["id"] for r in v)) for k, v in self.splits.items()}
         self.offsets = {}
+        self._frames = OrderedDict()
         header = self.root / "cache.json"
         if header.exists():
             meta = read_json(header)
@@ -40,12 +41,16 @@ class Prepared:
     def radar(self, token):
         return np.load(self.root / "radar" / (token + ".npy"), allow_pickle=False)
 
-    @lru_cache(maxsize=96)
     def training(self, token):
         if token in self.offsets:
             return {k: np.ndarray(shape, dtype, buffer=self.cache, offset=offset)
                     for k, (shape, dtype, offset) in self.offsets[token].items()}
-        return self.unpacked(token)
+        if token not in self._frames:
+            self._frames[token] = self.unpacked(token)
+            if len(self._frames) > 96:
+                self._frames.popitem(last=False)
+        self._frames.move_to_end(token)
+        return self._frames[token]
 
     def unpacked(self, token):
         with np.load(self.root / "labels" / (token + ".npz"), allow_pickle=False) as d:
