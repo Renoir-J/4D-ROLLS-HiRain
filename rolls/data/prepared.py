@@ -26,12 +26,28 @@ class Prepared:
             ids.add(row["id"])
             self.splits[key].append(row)
         self.hashes = {k: digest(sorted(r["id"] for r in v)) for k, v in self.splits.items()}
+        self.offsets = {}
+        header = self.root / "cache.json"
+        if header.exists():
+            meta = read_json(header)
+            if meta["hash"] != self.hash:
+                raise ValueError("Stale packed files. Repack for the new dataset")
+            self.cache = np.memmap(self.root/"cache.bin", dtype=np.uint8, mode="c")
+            if len(self.cache) != meta["size"]:
+                raise ValueError("Incomplete cache")
+            self.offsets = meta["offsets"]
 
     def radar(self, token):
         return np.load(self.root / "radar" / (token + ".npy"), allow_pickle=False)
 
     @lru_cache(maxsize=96)
     def training(self, token):
+        if token in self.offsets:
+            return {k: np.ndarray(shape, dtype, buffer=self.cache, offset=offset)
+                    for k, (shape, dtype, offset) in self.offsets[token].items()}
+        return self.unpacked(token)
+
+    def unpacked(self, token):
         with np.load(self.root / "labels" / (token + ".npz"), allow_pickle=False) as d:
             return dict(radar=self.radar(token), **{k: d[k] for k in d.files})
 
