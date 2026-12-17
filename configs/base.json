@@ -1,0 +1,28 @@
+{
+  "grid": {"lower": [0, -25.6, -2.6], "shape": [256, 128, 14], "size": 0.4},
+  "seed": 230,
+  "features": [],
+  "channels": 32,
+  "mapping": {"255": "ignore"},
+  "legacy_ground": "unverified",
+  "max_dt_ms": 50,
+  "ray_offset": 0.1,
+  "pairs": 8192,
+  "queries": 8192,
+  "chunk": 32768,
+  "batch": 1,
+  "accumulate": 1,
+  "amp": true,
+  "weight_decay": 0.01,
+  "loss": {"geometry": 1.0, "semantic": 1.0, "height_pre": 0.1, "height_post": 0.1, "distill": 1.0},
+  "schedule": {
+    "stage1": {"lr": 0.0004, "epochs": 7, "accumulate": 16},
+    "teacher": {"lr": 0.0004, "epochs": 7, "accumulate": 16},
+    "stage2": {"lr": 0.0001, "epochs": 2, "accumulate": 2},
+    "probe": {"lr": 0.001, "epochs": 2},
+    "joint": {"lr": 0.0004, "epochs": 7},
+    "binary": {"lr": 0.0004, "epochs": 7},
+    "direct": {"lr": 0.0004, "epochs": 7},
+    "conditional": {"lr": 0.0004, "epochs": 7}
+  }
+}

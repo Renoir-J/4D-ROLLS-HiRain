@@ -1,0 +1,22 @@
+# Only code, reusable templates and test fixtures can be tracked.
+**/*
+!rolls/
+!rolls/**/
+!rolls/**/*.py
+!tests/
+!tests/**/*.py
+!tools/
+!tools/**/*.py
+!configs/
+!configs/base.json
+!configs/debug.json
+!manifests/
+!manifests/example.jsonl
+!docs/
+!docs/*.md
+!/.gitattributes
+!/.gitignore
+!/README.md
+!/Dockerfile
+!/.dockerignore
+!/requirements.txt
