@@ -21,6 +21,7 @@ from rolls.supervision.height import height_map
 from rolls.supervision.labels import export_ids, ground_votes, remap
 from rolls.supervision.rays import pairs
 from rolls.supervision.teacher import freeze
+from tools.verify_geometry import score
 
 
 class Sensors(unittest.TestCase):
@@ -159,6 +160,17 @@ class Network(unittest.TestCase):
 
 
 class Evaluation(unittest.TestCase):
+    def test_sparse_replay_honors_legacy_and_unknown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "labels.npz"
+            np.savez(path, labels=np.array([0, 1, 2, 3, 255, 4, 5], np.uint8),
+                     linear=np.array([0, 1, 2, 4, 6, 7, 9], np.int64),
+                     legacy_bits=np.packbits([1, 1, 1, 1, 0, 1, 1, 1, 1, 1]))
+            pred = np.array([0, 1, 0, 1, 0, 1, 1, 1, 1, 0], np.uint8).reshape(2, 1, 5)
+            cm = score(path, {"a": pred, "b": 1-pred})
+        np.testing.assert_array_equal(cm["a"], [[1, 0], [2, 2]])
+        np.testing.assert_array_equal(cm["b"], [[0, 1], [2, 2]])
+
     def test_required_regression(self):
         m = Metrics(Grid((0, 0, 0), (5, 1, 1), .4))
         y = np.array([0, 1, 2, 3, 255])[:, None, None]

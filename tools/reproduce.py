@@ -72,6 +72,7 @@ def reproduce(out, raw, wait, batch):
         fit(stage)
     for stage in ("stage1", "stage2"):
         evaluate(stage)
+    execute(out, "geometry_replay", "tools.verify_geometry", out, "--raw-root", raw)
     execute(out, "g4", "tools.accept", out, "--gate", "G4")
     for stage in ("probe", "joint", "binary", "direct", "conditional"):
         fit(stage)

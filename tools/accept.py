@@ -79,6 +79,23 @@ def geometry(ds):
                       g["hits"], g["rays"], g["frames_cd"]])
     s1, s2 = (d["metrics"]["full"]["threshold"]["iou"][1] for d in data.values())
     paired = scene_comparison(data["stage1"], data["stage2"])
+    replay = None
+    audit = ""
+    path = ds.root/"reports/geometry_replay.json"
+    if path.exists():
+        replay = read_json(path)
+        if (replay["val_hash"] != ds.hashes["val"] or replay["frames"] != len(ds.splits["val"])
+                or replay["scenes"] != paired["scenes"] or replay["mismatched_scenes"] or replay["hard_changes"]):
+            raise ValueError("Invalid geometry replay")
+        for stage in data:
+            if (replay["weights"][stage] != file_hash(ds.root/stage/"radar.pt")
+                    or replay["evaluations"][stage] != file_hash(ds.root/stage/"evaluation.json")
+                    or not 0 <= replay["max_difference"][stage] <= 1e-5):
+                raise ValueError(f"Geometry replay mismatch for {stage}")
+        audit = (f"**原始雷达复算**　用两个独立推理权重，从原始 PCD 重新对齐 {replay['frames']:,} 帧。"
+                 f"整图与分块的最大概率差为 {max(replay['max_difference'].values()):.3g}，硬标签差异为 0。"
+                 f"预测后用独立评分代码读取稀疏标签，{paired['scenes']} 个场景的两阶段混淆矩阵全部一致。"
+                 "[校验记录](geometry_replay.json)")
     raw1, raw2 = (pct(d["metrics"]["full"]["sc"]["iou"][1]) for d in data.values())
     spread = ""
     if paired["interval95"] and paired["scenes"] >= 10:
@@ -106,6 +123,8 @@ def geometry(ds):
 
 两阶段都直接取二类概率最大值时，IoU 从 {raw1} 变为 {raw2}。该诊断不使用开发集阈值。Stage 2 同时增加训练步数和教师监督，差值不能单独归因于蒸馏。
 
+{audit}
+
 {table(["模型", "CD m", "MAE m", "RMSE m", "AbsRel", "未命中", "命中", "射线", "有效 CD 帧"], depth)}
 
 {notes}。从 LiDAR 原点沿实测方向自 0.5 m 起，每 0.2 m 取首个超过阈值的体素，直到离开网格。深度误差只计命中射线，未命中单列。CD 为双向欧氏最近邻均值的半和，再按有效帧等权平均。召回变化会改变参与误差统计的样本，需同时观察未命中率。
@@ -116,7 +135,7 @@ Stage 1 以偏移 {ds.cfg['ray_offset']} m 的连续查询对和两级最高高�
 
 [Stage 1 逐帧数据](../stage1/frames.json) · [Stage 2 逐帧数据](../stage2/frames.json) · [推理权重](../stage2/radar.pt)"""
     report(ds.root, "G4", "两阶段几何复现", "训练与验证完成", text,
-           dict(results=data, teacher_frozen=True, paired=paired))
+           dict(results=data, teacher_frozen=True, paired=paired, replay=replay))
 
 
 def semantic_row(name, r):

@@ -61,6 +61,7 @@ python -m tools.radar_audit
 python -m tools.connectivity runs/trainval
 python -m tools.fit runs/trainval --stages stage1 teacher stage2
 python -m rolls.eval.validate runs/trainval stage1 stage2 --raw-root local/nuscenes --bench
+python -m tools.verify_geometry runs/trainval --raw-root local/nuscenes
 python -m tools.accept runs/trainval --gate G4
 python -m tools.fit runs/trainval --stages probe joint binary direct conditional --supervised-batch 16
 python -m tools.semantics runs/trainval joint direct conditional
