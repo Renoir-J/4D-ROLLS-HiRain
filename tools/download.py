@@ -79,11 +79,13 @@ def verify(path, size, etag):
     print("Verified", path.name, actual, flush=True)
 
 
-def extract(path, root, version):
+def extract(path, root, version, stop_at_sweeps=False):
     count = 0
     with tarfile.open(path, "r|gz") as tar:
         for member in tar:
             rel = PurePosixPath(member.name)
+            if stop_at_sweeps and rel.parts and rel.parts[0] == "sweeps":
+                break
             if not member.isfile() or rel.is_absolute() or ".." in rel.parts or "\\" in member.name or ":" in member.name:
                 continue
             if not ((rel.parts[0] == version and rel.suffix == ".json") or
