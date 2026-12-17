@@ -1,0 +1,14 @@
+**
+!requirements.txt
+!configs/
+configs/**
+!configs/base.json
+!configs/debug.json
+!configs/nuscenes.json
+!rolls/
+!rolls/**/
+!rolls/**/*.py
+!tools/
+!tools/*.py
+!tests/
+!tests/*.py
