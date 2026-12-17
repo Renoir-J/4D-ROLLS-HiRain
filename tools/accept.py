@@ -129,14 +129,24 @@ def semantics(ds):
     m = model["metrics"]["full"]
     selection = table(["候选", "步数", "开发集占用类 mIoU", "Obstacle IoU", "Foreground IoU", "Ground IoU"],
                       [[c["weights"], c["step"], pct(c["miou"]), *map(pct, c["iou"][1:])] for c in choice["candidates"]])
+    identical = [s for s in ("joint", "direct", "conditional")
+                 if results[s]["checkpoint"] == results[s+"_dev"]["checkpoint"]]
+    for s in identical:
+        if results[s]["metrics"] != results[s+"_dev"]["metrics"]:
+            raise ValueError(f"Non-reproducible predictions for {s}")
+    dedup = ("、".join(identical) + " 的两种选择规则给出了相同权重。复跑的混淆矩阵一致，表中只保留 dev 行。"
+             if identical else "")
     summary = table(["模型", "权重步数", "硬标签 SC", "阈值 SC", "FG", "BG", "兼容均值", "Free", "Obstacle",
-                     "Foreground", "Ground", "占用类均值"], [semantic_row(k, r) for k, r in results.items()])
+                     "Foreground", "Ground", "占用类均值"], [semantic_row(k, r) for k, r in results.items()
+                                                         if k not in identical])
     desc = ("mini 初次按整体损失选权重后出现障碍物召回为零，补充了按开发集占用类均值选择的探索结果。"
             if (ds.root/"protocol.json").exists() and read_json(ds.root/"protocol.json")["version"].endswith("mini")
             else "按预先记录的开发集占用类均值选择语义模型。")
     text = f"""{protocol(ds)}
 
-{desc} 原结果均保留。带 dev 后缀的行按开发集占用类均值选择。probe 固定几何网络，只更新条件语义头。joint 加载 probe 后联合微调。binary、direct、conditional 是从头训练的同预算对照，只有这三项适合直接比较架构。
+{desc} 带 dev 后缀的行按开发集占用类均值选择。probe 固定几何网络，只更新条件语义头。joint 加载 probe 后联合微调。binary、direct、conditional 是从头训练的同预算对照，只有这三项适合直接比较架构。
+
+{dedup}
 
 {summary}
 
