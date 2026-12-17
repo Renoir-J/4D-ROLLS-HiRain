@@ -10,6 +10,7 @@
 !configs/
 !configs/base.json
 !configs/debug.json
+!configs/nuscenes.json
 !manifests/
 !manifests/example.jsonl
 !docs/
