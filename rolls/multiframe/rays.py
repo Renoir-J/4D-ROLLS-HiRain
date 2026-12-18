@@ -1,4 +1,6 @@
 """Per-acquisition free-space evidence. Positions are in the target ego frame."""
+import os
+
 import numpy as np
 
 from rolls.supervision.labels import FREE, IGNORE
@@ -17,11 +19,17 @@ def traversed(origin, returns, grid, start=.5, margin=None):
     grazing cells and skips zero-length edge contacts. Never extend a short ray.
     """
     origin = np.asarray(origin, dtype=float)
-    v = np.asarray(returns, dtype=float) - origin
-    length = np.linalg.norm(v, axis=1)
+    returns = np.asarray(returns, dtype=float)
     margin = grid.size/2 if margin is None else margin
     if start < 0 or margin < 0:
         raise ValueError("Negative ray distance")
+    if path := os.environ.get("ROLLS_RAY_LIB"):
+        from rolls.multiframe.native import native_mask
+        free = native_mask(path, origin, returns, grid, start, margin)
+        free[linear(returns, grid)[0]] = False
+        return free
+    v = returns - origin
+    length = np.linalg.norm(v, axis=1)
     good = length > start+margin
     unit = v[good] / length[good, None]
     dist = length[good]

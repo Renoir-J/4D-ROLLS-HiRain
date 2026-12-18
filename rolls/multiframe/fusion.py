@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from rolls.multiframe.rays import fuse, linear, traversed
 from rolls.supervision.labels import BG, FG, FREE, GROUND, IGNORE, OBS, OCC
@@ -19,6 +20,7 @@ class Sweep:
     speeds: dict
     mos: np.ndarray | None = None
     truth: np.ndarray | None = None
+    tree: object = field(default=None, repr=False)
     partitions: dict = field(default_factory=dict, repr=False)
 
 
@@ -57,14 +59,22 @@ def split(sweep, boxes, motion, margin, min_speed, mos_threshold):
     static = np.ones(len(sweep.points), bool)
     suspect = np.zeros_like(static)
     objects = {}
+    if sweep.tree is None:
+        sweep.tree = cKDTree(sweep.points)
     for track, box in boxes.items():
-        local = box.local(sweep.points)
+        moving = motion == "geometry" and sweep.speeds.get(track, 0.) >= min_speed
+        radius = np.linalg.norm(.55*box.size + (margin if moving else 0.)) + abs(.05*box.size[2]-.1)
+        subset = sweep.tree.query_ball_point(box.center, radius+1e-8)
+        if not subset:
+            continue
+        subset = np.asarray(subset)
+        local = box.local(sweep.points[subset])
         in_box = box.contains(local)
-        static &= ~in_box
+        static[subset[in_box]] = False
         if in_box.any():
             objects[track] = local[in_box]
-        if motion == "geometry" and sweep.speeds.get(track, 0.) >= min_speed:
-            suspect |= box.contains(local, margin)
+        if moving:
+            suspect[subset[box.contains(local, margin)]] = True
     if motion == "external":
         if sweep.mos is None:
             raise ValueError("Missing raw motion scores for " + sweep.token)

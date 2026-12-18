@@ -73,3 +73,23 @@ python -m tools.multiframe --root local/mini --splits "$SPLITS" --scene scene-00
 - `comparison.json` 含逐帧指标、总计和去重后的静态池计数。真实数据若缺参考，不生成虚构准确率。前景残留仅作代理，含停车等非运动目标。关键帧留一代理用连续三个关键帧首尾估算中间框，时间跨度通常大于非关键帧插值区间。按相邻中心速度是否达到 0.5 m/s 分组。边界计数按实例和 sweep 组合累计。
 - `--reference DIR` 只用于评价。可选 `boxes.json` 与检测格式相同，可省 score，仅指定有真值的非关键帧。按 ID 匹配报告中心距离、旋转角、尺寸向量距离、漏框与多框。仅匹配成功的框进入误差均值。可选 `motion/<sample_data_token>.npy` 提供每个源帧的逐原始点 0/1 真值。可选 `grids/<sample_token>.npy` 提供每个目标 XYZ 网格的 0/1/255 真值。用固定参考区统计 TP、FP、漏占、误判 Free、拒绝的真/假占用与覆盖率。预测 Unknown 在参考为占用时计漏占，参考为 Free 时不计为正确分类。建议同时看 IoU 和 coverage。
 - 运行 `python -m unittest discover -s tests -v`。若有外部模型输出，务必将用于修正的预测和独立评价标注分开。合成接口示例仅验证字段、行号与开关逻辑。
+
+## 按场景批量导出和渲染
+
+`tools.scene_gt` 提供轻量对照导出。使用关键帧 lidarseg、全场景 LiDAR、Devkit 插值、同 ID 补框、0.25 s 端点外推、几何运动过滤和上述射线规则。输出沿用 0.4 m 前向网格。此模式没有运行 CMT、MapMOS、姿态重估、语义传播或网格重建。若要查看原版 0.1 m 标签，可直接读取 [V2AI 发布的数据](https://huggingface.co/datasets/V2AI/nuCraft)。非关键帧推理和各阶段消融仍需用前文的接口和单独的模型预测。
+
+在仓库根目录运行，先确保有完整 mini 和 `local/seg/lidarseg/v1.0-mini/<lidar_token>_lidarseg.bin`。可选的本地 C++17 库加速有限射线遍历。省略编译与环境变量时使用 NumPy。
+
+```bash
+mkdir -p local
+c++ -O3 -std=c++17 -shared -fPIC rolls/multiframe/traverse.cpp -o local/traverse.so
+export ROLLS_RAY_LIB="$PWD/local/traverse.so"
+python -m unittest discover -s tests
+python -m tools.scene_gt --root local/mini --segroot local/seg --out local/mini-geometry
+python -m tools.render_scene_gt local/mini-geometry local/mini-render
+```
+
+- 默认每个目标使用所在 scene 全部扫描，包含未来帧。仅限离线监督。用 `--radius 10` 限定目标前后各 10 帧。用 `--scene scene-0061 --frame 20` 做单目标检查，序号从 0 开始。变更设置请使用新的输出目录。并行时给每个进程相同的 `--shards N` 并分配不同的 `--shard 0` 至 `--shard N-1`，等待全部完成后再渲染。
+- 每个目录的 `summary.json` 给出源输入指纹、协议、压缩包 SHA-256 与逐帧计数。重新运行会校验完整性，跳过相同且完整的场景。每个分片只运行一个写进程。该模式不保留中间点云或各阶段训练缓存。
+- NPZ 中 `gt` 和 `single` 均按 [T,X,Y,Z] 保存。掩码恢复示例为 `np.unpackbits(data["rejected"], axis=1, count=np.prod(data["gt"].shape[1:])).reshape(data["gt"].shape)`，`placed` 同理。样本 ID 按 `samples` 对齐。源帧位姿和微秒时间戳按 `source_tokens` 对齐。
+- PNG 左、中图选每列最高占用体素。无命中且至少一格有空闲证据时显示 Free。右图按列汇总变化，拒绝、与单帧空闲冲突、填补未知依次优先。图例数字统计三维体素。冲突可能来自原单帧射线、动态回放、跨时刻遮挡或误配。覆盖率和冲突量均不能直接解释为准确率。

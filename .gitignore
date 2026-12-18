@@ -29,3 +29,4 @@
 !/.dockerignore
 !/requirements.txt
 !/requirements-multiframe.txt
+!/rolls/multiframe/traverse.cpp

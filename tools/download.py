@@ -1,4 +1,4 @@
-"""Resumable download of nuScenes public keyframes, verifying S3 multipart ETags."""
+"""Resumable download of nuScenes keyframes or full LiDAR and radar shards."""
 import argparse
 import hashlib
 import shutil
@@ -84,6 +84,13 @@ def verify(path, size, etag):
     print("Verified", path.name, actual, flush=True)
 
 
+def trainval_archives(parts, lidar_sweeps):
+    yield "v1.0-trainval_meta.tgz"
+    for part in parts:
+        for suffix in (("blobs_lidar", "blobs_radar") if lidar_sweeps else ("keyframes",)):
+            yield f"v1.0-trainval{part:02d}_{suffix}.tgz"
+
+
 def extract(path, root, version, stop_at_sweeps=False, lidar_sweeps=False):
     count = 0
     with tarfile.open(path, "r|gz") as tar:
@@ -127,10 +134,7 @@ if __name__ == "__main__":
         extract(src, a.root, "v1.0-mini", lidar_sweeps=a.lidar_sweeps)
     else:
         objects = listing()
-        names = ["v1.0-trainval_meta.tgz"] + [f"v1.0-trainval{i:02d}_keyframes.tgz" for i in a.parts]
-        if a.lidar_sweeps:
-            names.extend(f"v1.0-trainval{i:02d}_sweeps.tgz" for i in a.parts)
-        for name in names:
+        for name in trainval_archives(a.parts, a.lidar_sweeps):
             src = a.cache / name
             marker = a.root / (name + ".verified")
             if marker.exists() and marker.read_text() == objects[name][1]:

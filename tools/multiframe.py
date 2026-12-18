@@ -1,5 +1,6 @@
 """Generate paired single-scan and temporal nuScenes Prepared datasets."""
 import argparse
+import os
 from collections import Counter
 from dataclasses import asdict
 from functools import lru_cache
@@ -138,6 +139,9 @@ def run(a):
     files += [Path(__file__), Path("tools/prepare.py"), *Path("rolls/multiframe").glob("*.py"),
               *Path("rolls/data").glob("*.py"), *Path("rolls/supervision").glob("*.py")]
     options = {k: str(v) if isinstance(v, Path) else v for k, v in vars(a).items() if k != "out"}
+    files.append(Path("rolls/multiframe/traverse.cpp"))
+    if path := os.environ.get("ROLLS_RAY_LIB"):
+        options["ray_library_sha256"] = file_hash(path)
     manifest = dict(schema="multiframe-v1", config=cfg, devkit=version("nuscenes-devkit"),
                     options=options, windows=windows,
                     hashes={str(p): file_hash(p) for p in sorted(set(files))})
