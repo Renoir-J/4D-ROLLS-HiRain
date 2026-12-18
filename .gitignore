@@ -30,3 +30,6 @@
 !/requirements.txt
 !/requirements-multiframe.txt
 !/rolls/multiframe/traverse.cpp
+
+!/tools/h2/
+!/tools/h2/*.sh

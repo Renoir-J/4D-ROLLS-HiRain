@@ -59,3 +59,13 @@ python -m tools.package_b_gt results local/nuscenes/v1.0-trainval delivery
 ```
 
 打包命令针对 a63a752 的 B 全量生产协议。输入包括验证作业产生的 verified.json、各场景 B.npz 与 summary.json，以及用于复核场景和样本时间顺序的 scene.json、sample.json。验证 850 个场景、34149 个唯一关键帧、网格结构、标签值、扫描序列、参数及 SHA-256。按场景封装 B.npz、summary.json 和代表帧 preview.png，独立压缩包可分别解压。每个场景可通过第一条命令渲染任意帧。manifest.json 给出分包校验值、标签直方图、渲染所用的关键帧及其 sample token。交付不含原始点云、模型权重或单帧 GT。
+
+## 双 GPU 推理与 CPU 后处理
+
+本次 trainval 流程由 `tools/h2` 的 Slurm 脚本驱动，限制一张 GPU 一个任务、数组最多两路。检测阶段用 torch CUDA 体素化，spconv-cu124 的 Native 算法执行 21 次稀疏卷积，稠密主干和检测头均在同张 GPU 上。点云读取和历史姿态变换在主机上。无 CUDA 或 spconv 时直接失败，绝不回退到纯 CPU 推理。
+
+- 集群工作目录与上一版输出隔离，父目录提供权重、lidarseg、traverse.so，上两级提供 data/nuscenes 和 env/cpu。setup.sh 建独立 Python 3.12、PyTorch 2.6.0、CUDA 12.4、spconv 2.3.8 环境。meta.sh 在 meta-code 下用 cmt_shards 分出 85 份元数据。每份包含 10 个完整场景。
+- probe.sh 在 probe-code 下运行真实三帧预检。比较 CPU 和 GPU 的 BEV 相对 L2 以及同类匹配框的中心、尺寸、朝向、速度和分数。阈值在 tools/cmt_probe.py。额外预热后重复三轮，记录纯推理每秒帧数、显存峰值与执行的 CUDA 卷积数。仅成功后写 gate.json。该比较的 CPU 参考是本仓库的移植，未与上游 CUDA 实现做直接对照。
+- 生产源码放在 release，revision.txt 记录其 Git 提交。预检、元数据、数据任务编号分别保存在 probe.id、meta.id、data.id。运行 bash release/tools/h2/submit.sh 提交带依赖的检测、后处理与验证。已存在的编号会复用。CPU 用 aftercorr 等待同编号检测分片，校验等待整个后处理数组成功。只有 gate.json、数据和分片标记齐全，且模型指纹一致时，才允许全量推理。
+- 每 40 次扫描写一个检测缓存，包含 token、原始检测数和 11 列预测矩阵。按输入点云内容、元数据、模型和版本隔离，写完回读并原子替换。每个场景完成后写带 SHA-256 的 complete.json，后处理独立校验。作业重启会复用已有的完整分块。只重试确认失败的分片，不同时启动第二个检测数组。对已损坏分块，在重算前仅隔离对应文件和失效标记。
+- CPU 执行双向关联、实例回放、静态拼接和多帧射线，语义与阈值保持不变。只输出 B。场景 summary 记录 backend 为 cuda-spconv，post_backend 为 cpu。verified.json 要求场景、目标及全部源扫描数量一致。打包会拒绝混用不同版本、不同预检或不同推理后端的结果。交付仅含 B、校验信息与渲染，检测缓存留在集群。

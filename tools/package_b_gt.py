@@ -39,6 +39,13 @@ def validate(root, info, targets):
     schema = dict(version='v1.0-trainval', method='B', commit=COMMIT, checkpoint=CHECKPOINT,
                   backend='cpu', motion='off', min_free=2, reject_ratio=2.,
                   grid=dict(size=.4, lower=[0,-25.6,-3],shape=[128,128,15]),targets=len(targets))
+    if info.get('backend') == 'cuda-spconv':
+        revision = info.get('commit','')
+        keys = ('gate_sha256','detection_key','cache_sha256')
+        if (len(revision)!=40 or any(len(info.get(k,''))!=64 for k in keys)
+                or any(c not in '0123456789abcdef' for c in revision+''.join(info[k] for k in keys))):
+            raise ValueError('Missing CUDA provenance')
+        schema.update(backend='cuda-spconv',post_backend='cpu',commit=revision)
     if any(info.get(k) != v for k,v in schema.items()) or info != load(folder/'summary.json'):
         raise ValueError(f'{name} summary or protocol mismatch')
     if fingerprint(path) != info['sha256']:
@@ -104,7 +111,11 @@ def run(root, meta, out, workers, max_mib):
         jobs.append((root/name/'B.npz',out/'renders'/(name+'.png')))
         records[name] = dict(counts=counts,targets=len(expected[name]),sha256=checks[name]['sha256'])
     out.mkdir(exist_ok=True,parents=True)
-    manifest = dict(commit=COMMIT,checkpoint=CHECKPOINT,scenes=850,targets=34149,sources=len(seen),
+    releases = {(v['commit'],v['backend'],v.get('gate_sha256')) for v in checks.values()}
+    if len(releases)!=1:
+        raise ValueError('Mixed releases')
+    revision, backend, gate = releases.pop()
+    manifest = dict(commit=revision,backend=backend,gate_sha256=gate,checkpoint=CHECKPOINT,scenes=850,targets=34149,sources=len(seen),
                     label_order=[0,1,2,3,4,5,255],records=records,parts=[])
     batch, size = [], 0
     with ProcessPoolExecutor(max_workers=workers) as pool:
