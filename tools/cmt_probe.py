@@ -40,6 +40,8 @@ def compare(cpu, gpu):
 
 @torch.inference_mode()
 def run(a):
+    from rolls.cmt.toolkit import check_toolkit
+    check_toolkit()
     import spconv
     if torch.cuda.device_count()!=1:
         raise RuntimeError('Expect one visible CUDA device per Slurm task')

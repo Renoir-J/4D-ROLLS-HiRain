@@ -69,3 +69,30 @@ class Production(unittest.TestCase):
             book = Index(meta,{'scene-0001'})
             self.assertEqual(len(book.by_scene['scene-0001']),5)
             self.assertEqual(read_json(meta.parent/'ready.json')['sources'],5)
+
+
+class Toolkit(unittest.TestCase):
+    def test_lib64_toolkit_lookup(self):
+        import os
+        import shutil
+        from rolls.cmt.toolkit import configure_toolkit
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for file in ('bin/nvcc','targets/x86_64-linux/include/cuda.h','lib64/libcudart.so',
+                         'lib64/libcudadevrt.a'):
+                path = root/file
+                path.parent.mkdir(exist_ok=True,parents=True)
+                path.touch()
+            (root/'bin/nvcc').chmod(0o700)
+            with patch.dict(os.environ, CUDA_HOME=str(root), TMPDIR=tmp):
+                configure_toolkit.cache_clear()
+                folder = configure_toolkit()
+                try:
+                    prefix = Path(shutil.which('nvcc')).parent.parent
+                    self.assertTrue((prefix/'lib/libcudart.so').samefile(root/'lib64/libcudart.so'))
+                    self.assertTrue((prefix/'targets/x86_64-linux/include/cuda.h').is_file())
+                    self.assertIs(folder,configure_toolkit())
+                    self.assertFalse((root/'lib').exists())
+                finally:
+                    configure_toolkit.cache_clear()
+                    folder.cleanup()

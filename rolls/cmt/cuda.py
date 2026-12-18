@@ -32,6 +32,8 @@ class CudaDetector(Detector):
     def __init__(self, path):
         if not torch.cuda.is_available():
             raise RuntimeError('CUDA required for the production detector')
+        from rolls.cmt.toolkit import check_toolkit
+        check_toolkit()
         import spconv.pytorch as sp
         from spconv.core import ConvAlgo
         torch.backends.cuda.matmul.allow_tf32 = False
