@@ -11,7 +11,7 @@ from tools import h2_bundle as bundle
 from tools.cmt_production import store
 from tools.h2_manifest import COUNTS, INDEX, describe, inventory, read, save
 from tools.h2_transfer import FOLDER, check_rows, folder_check, transfer
-from tools.h2_retire import receipt_check, check_path, owned, remove_owned
+from tools.h2_retire import receipt_check, check_path, owned, remove_owned, queue_snapshot
 from tools.package_b_gt import CHECKPOINT, fingerprint, pack, preview
 
 
@@ -137,6 +137,14 @@ class Delivery(unittest.TestCase):
         with self.assertRaises(ValueError):
             transfer(self.base,self.home,self.fake,True)
         self.assertFalse((self.home/'evidence/receipt.json').exists())
+
+    @patch('tools.h2_retire.subprocess.check_output')
+    def test_queue_guard(self, queue):
+        queue.return_value = '5|/home/test|cleanup.sh\n8|/unrelated|other.sh\n'
+        self.assertEqual(len(queue_snapshot(self.root,'5')),1)
+        queue.return_value += '9|/elsewhere|process mf1218/file\n'
+        with self.assertRaises(ValueError):
+            queue_snapshot(self.root,'5')
 
     def test_cleanup_scope(self):
         root = self.root

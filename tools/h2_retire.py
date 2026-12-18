@@ -1,4 +1,5 @@
 """Retire only an audited list of task-owned scratch entries after verified delivery."""
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -84,17 +85,33 @@ def remove_owned(root, plan):
     require(all(check_path(root, name) is None for name in owned()), 'Incomplete cleanup')
 
 
-def idle():
-    current = os.environ['SLURM_JOB_ID']
-    active = subprocess.check_output(['squeue','--me','-h','-o','%i'], text=True).split()
-    require(set(active) == {current}, 'Other active or pending jobs, review first')
+def queue_snapshot(root, current=None):
+    # Only explicitly reviewed, unchanged jobs may coexist with cleanup.
+    rows = subprocess.check_output(['squeue','--me','-h','-o','%i|%Z|%o'],text=True).splitlines()
+    seen = set()
+    for row in rows:
+        job, cwd, cmd = row.split('|',2)
+        if current and job == current:
+            continue
+        require(cwd.startswith('/') and cmd and str(root) not in row and 'mf1218' not in row
+                and 'bgt-a63a752' not in row and not Path(cwd).is_relative_to(root),
+                'Active or unclassified job '+job)
+        seen.add(hashlib.sha256(row.encode()).hexdigest())
+    if current:
+        require(any(row.startswith(current+'|') for row in rows), 'Missing cleanup allocation')
+    return sorted(seen)
+
+
+def idle(root, review):
+    require(set(queue_snapshot(root, os.environ['SLURM_JOB_ID'])) <= set(review['unrelated']),
+            'New jobs since writer review')
 
 
 def main():
     home = Path.home()/'h2-private/mf1218-delivery'
     scratch = Path(os.environ['SCRATCH'])
     root = scratch/'h2-private/mf1218'
-    require(Path.cwd() == home and scratch == Path('/u/scratch')/os.environ['USER'][0]/os.environ['USER']
+    require(Path.cwd() == home.resolve() and scratch == Path('/u/scratch')/os.environ['USER'][0]/os.environ['USER']
             and not home.is_relative_to(scratch), 'Unexpected working directory')
     base = root/'bgt-a63a752/gpu-v1'
     evidence = home/'evidence'
@@ -104,7 +121,7 @@ def main():
     require(review['idle'] is True and review['receipt'] == describe(evidence/'receipt.json')
             and review['root'] == str(root) and 0 <= time.time()-review['time'] < 7200,
             'Missing fresh writer inspection')
-    idle()
+    idle(root, review)
     require(inventory(base) == items, 'Changed delivery')
     for name, spec in items.items():
         require(describe(base/'delivery'/name) == spec, 'Changed local file '+name)
@@ -124,7 +141,7 @@ def main():
     protected = describe(ref)
     plan = {n:check_path(root,n) for n in owned()}
     save(evidence/'cleanup-plan.json',dict(paths=plan,jobs=lines,reference=protected))
-    idle()
+    idle(root, review)
     receipt_check(home,read(home/'target.json'))
     remove_owned(root,plan)
     require(describe(ref) == protected, 'Reference changed')
