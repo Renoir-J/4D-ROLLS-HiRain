@@ -48,3 +48,14 @@ python -m unittest discover -s tests
 - 运动框中 64 个平面误差下降、102 个上升、85 个不变。平均偏航绝对误差由 0.592° 变为 0.645°。只看两个 mini_val 场景，143 个运动框的平均平面误差为 4.75 → 5.71 cm，框内残留为 59 → 22 / 3033 点。
 - 汇总 4698 个运动框内点，残留率 1.38% → 0.53%。减少的 40 个点中有 37 个来自 0103。人工框外被划走的点数从 7409 增到 7429。不能直接解释为全场景动点过滤效果。
 - 两组共同的 21 个目标帧里，B 比 A 增加 263 个占用、失去 217 个占用。两组空闲射线证据逐格相同，人工关键帧 BBox 和直接命中均保留。结果支持继续保留 A 作为默认对照，不能证明 B 普遍更准确。
+
+## B 全量交付检查
+
+`tools.render_b_gt` 仅读取 B.npz 中的 gt、samples，默认画场景中间的关键帧，可传零起始序号。左侧 BEV 取最高命中，右侧绘制占用体素的可见表面。文件名上的 B 表示采用 CMT-L 锚定流程。0、255 分别为空闲和未知。
+
+```bash
+python -m tools.render_b_gt results/scene-0001/B.npz preview.png --frame 12
+python -m tools.package_b_gt results local/nuscenes/v1.0-trainval delivery
+```
+
+打包命令针对 a63a752 的 B 全量生产协议。输入包括验证作业产生的 verified.json、各场景 B.npz 与 summary.json，以及用于复核场景和样本时间顺序的 scene.json、sample.json。验证 850 个场景、34149 个唯一关键帧、网格结构、标签值、扫描序列、参数及 SHA-256。按场景封装 B.npz、summary.json 和代表帧 preview.png，独立压缩包可分别解压。每个场景可通过第一条命令渲染任意帧。manifest.json 给出分包校验值、标签直方图、渲染所用的关键帧及其 sample token。交付不含原始点云、模型权重或单帧 GT。
