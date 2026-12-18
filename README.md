@@ -1,8 +1,14 @@
 # 4D-ROLLS on nuScenes
 
+[Performance report (PDF)](output/pdf/4D-ROLLS-nuScenes.pdf) · [Interactive 3D viewer (HTML)](output/4D-ROLLS-nuScenes.html)
+
+Download the HTML and open it locally. Compare synchronized 3D views and errors across eight scenes, each with nine consecutive keyframes. Both reports are in Chinese.
+
 An independent PyTorch implementation of [4D-ROLLS](https://arxiv.org/pdf/2505.13905v1) for single-frame radar occupancy. Stage 1 learns from LiDAR rays and two height losses. Stage 2 adds a frozen LiDAR teacher trained on the training split. An optional semantic head predicts free space, obstacles, foreground objects and ground.
 
 Inference uses aligned XYZ points from five radar keyframes. LiDAR and lidarseg provide supervision and evaluation targets. Cameras are used only for visual reference in the analysis report.
+
+![Camera references and height-colored voxel predictions for three nuScenes validation scenes](output/voxel-comparison.png)
 
 ## Validation results
 
@@ -110,6 +116,22 @@ Outputs are `uint8` arrays in XYZ order. `native` stores four classes, `legacy` 
 
 ## Outputs
 
-Under `runs/trainval/`, open `reports/index.html` for the dashboard and `reports/G0.md` through `reports/G6.md` for stage checks. Each model directory holds training logs, checkpoints and per-frame or aggregate metrics as applicable. Data, weights and generated reports stay local.
+Under `runs/trainval/`, open `reports/index.html` for the dashboard and `reports/G0.md` through `reports/G6.md` for stage checks. Checkpoints, raw data directories and training logs stay local. Only the standalone reports and their preview are tracked under `output/`.
+
+<details>
+<summary>Rebuild the published analysis</summary>
+
+Run the following after the full validation pipeline. The HTML includes selected camera references, radar points and voxel grids. The PDF and preview use Playwright with an installed Edge browser and Chinese fonts.
+
+```powershell
+python -m tools.occupancy_audit
+python -m tools.voxel_report
+python -m pip install playwright
+python -m tools.print_report --check
+```
+
+The narrative describes this run. Recheck the case notes and numerical conclusions before publishing results from different checkpoints.
+
+</details>
 
 For custom data, see the [adapter guide](docs/adapter.md). For Docker, build with `docker build --build-arg BASE_IMAGE=your-pytorch-image -t rolls .` and mount data and outputs at `/work/local` and `/work/runs` with `--gpus all`.

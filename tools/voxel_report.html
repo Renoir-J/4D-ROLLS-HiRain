@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="zh-Hans"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>4D-ROLLS · nuScenes 雷达三维占用重建与性能分析</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f4f5;color:#112b3c;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+canvas,img{display:block;width:100%;height:auto}
+:root{--ink:#102d3d;--sea:#007965;--s1:#526d9c;--red:#b24347;--dim:#526874;--line:#ccd6da;--paper:white;--mist:#edf3f4}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{background:#f1f4f4;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+body,button,select{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
+body,figure,h1,h2,h3,p,ol,ul,fieldset{margin:0}
+h1,h2,h3{line-height:1.32;letter-spacing:-.025em}
+h1{font-size:clamp(29px,3.6vw,54px);font-weight:700}
+h2{font-size:clamp(23px,2.5vw,34px);margin-bottom:12px}
+h3{font-size:19px;margin:23px 0 9px}
+p{margin:9px 0}
+small,.small,figcaption,.note{font-size:13px;color:var(--dim);line-height:1.6}
+strong,b{font-weight:650}a{color:var(--sea);text-underline-offset:3px}
+.mono,.eyebrow,.id,.brand{font:600 12px/1.5 Consolas,monospace;letter-spacing:.06em}
+.eyebrow{color:var(--sea);margin-bottom:9px;text-transform:uppercase}
+.id{font-size:11.5px;letter-spacing:0;color:var(--dim);overflow-wrap:anywhere}
+nav{position:sticky;z-index:4;top:0;background:#10303e;color:white}
+nav>div,main{max-width:1350px;margin:auto}
+nav>div{display:flex;gap:25px;padding:14px 40px;align-items:center}
+.brand{margin-right:auto;font-size:14px;letter-spacing:.05em}
+nav a{font-size:14px;color:#f2fcfa;text-decoration:none}
+nav a:hover{color:#97eadd}
+main{padding:0 24px 65px}
+.sheet,.interactive,.hero{padding:34px 40px;background:white;margin-top:18px}
+.hero{margin-top:0;padding-bottom:10px}
+.hero>p,.intro{font-size:16px;line-height:1.8;max-width:68em}
+.headline{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap}
+.headline h2,.headline h3{margin:0}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:22px 0 10px}
+.metric{border-top:2px solid var(--ink);padding-top:10px}
+.metric>span{display:block;color:var(--dim);font-size:14px}
+.metric>b{display:block;font-size:32px;line-height:1.35;font-weight:600;letter-spacing:-.025em}
+.metric:first-child,.metric:first-child>b,.up{color:var(--sea);border-color:var(--sea)}
+.down{color:var(--red)}
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.twocol>*{min-width:0}
+.callout{margin:17px 0 6px;background:#edf6f3;border-left:3px solid var(--sea);padding:11px 17px;line-height:1.75}
+.caution{border-color:#ac5b28;background:#faf3ea}
+.scroll{overflow-x:auto;margin:9px 0 8px}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+th,td{text-align:right;padding:7px 10px;border-bottom:1px solid #dce3e6}
+th{color:var(--dim);font-weight:500;border-block:1px solid var(--line);background:#f6f8f9}
+th:first-child,td:first-child{text-align:left}
+tr.em td{font-weight:600;background:#e8f5f1}
+table b{font-weight:650}
+.interactive{margin-top:0;padding-top:15px}
+button,select{font:inherit;font-size:14px;font-weight:500;border:1px solid #bfced3;background:#fff;color:var(--ink);border-radius:5px;padding:7px 12px;cursor:pointer;line-height:1.5}
+button:hover,select:hover{border-color:var(--sea);background:#eff6f4}
+button:disabled{opacity:.46;cursor:default}
+button[aria-pressed=true],.primary{background:var(--ink);color:white;border-color:var(--ink)}
+.primary:hover{background:#265065}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #28a8a4;outline-offset:3px}
+select{font-size:16px;max-width:100%;padding-right:16px;font-weight:600}
+.controls,.switch,.legend,.time,.tools,.mode,.capt{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.tools{justify-content:space-between;align-items:center;padding:12px 0 16px;gap:12px}
+.controls{gap:16px}
+.switch,.mode{gap:0}
+.switch>button,.mode>button{border-radius:0;margin-left:-1px}
+.switch>button:first-child,.mode>button:first-child{border-radius:5px 0 0 5px;margin:0}
+.switch>button:last-child,.mode>button:last-child{border-radius:0 5px 5px 0}
+.time{background:var(--mist);margin:10px 0 2px;padding:10px 14px;gap:10px}
+input[type=range]{accent-color:var(--sea);flex:1;min-width:96px;height:24px}
+.time output{font-size:14px;font-weight:600}
+.time button{padding:6px 11px}
+.mosaic{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tile,.pic{position:relative;min-width:0}
+.tile canvas,.tile img,.pic img,.pic canvas{aspect-ratio:16/9;object-fit:contain;background:#edf2f4}
+.tile canvas,#zoompic canvas{cursor:grab;touch-action:none}
+.tile canvas:active,#zoompic canvas:active{cursor:grabbing}
+.tile img{cursor:zoom-in}
+.capt{font-size:14px;line-height:1.4;justify-content:space-between;margin:0 0 7px;font-weight:600}
+.capt small{font-weight:400}
+.zoom{position:absolute;bottom:7px;right:7px;padding:3px 8px;background:#ffffffe8;font-size:13px}
+.legend{font-size:13px;color:var(--dim);column-gap:22px;row-gap:5px;margin:13px 0 0}
+.legend span,.legend label{display:inline-flex;align-items:center;gap:6px}
+.key{display:inline-block;width:11px;height:11px;border-radius:2px;flex-shrink:0}
+.ramp{height:10px;width:135px;display:inline-block}
+.linekey{width:20px;height:3px;display:inline-block}
+#caseRead{padding-top:12px}
+.chart{margin:10px 0}
+svg{max-width:100%;height:auto;display:block;font:13px "Segoe UI","Microsoft YaHei",sans-serif}
+svg text{fill:var(--dim)}
+.widechart{max-width:920px;margin:0 auto}
+.imagepair,.triple,.casegrid,.plate{display:grid;gap:13px;align-items:start}
+.triple{grid-template-columns:repeat(3,1fr)}
+.imagepair{grid-template-columns:1fr 1fr}
+.pic figcaption{padding:4px 0}
+.casegrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:19px}
+.casegrid button{padding:0;border:0;text-align:left;font-size:14px}
+.casegrid span{display:block;padding-top:6px;font-weight:600}
+.casegrid img{aspect-ratio:16/9;object-fit:cover}
+.casegrid small{display:block}
+.reporthead,.reportfoot,.printonly,.printpage{display:none}
+dialog{width:min(1220px,96vw);border:0;padding:17px;background:white;color:var(--ink);max-height:96vh}
+dialog::backdrop{background:rgba(8,25,33,.85)}
+dialog .headline{margin-bottom:10px}
+#zoompic>*{max-height:74vh;object-fit:contain}
+.refs{font-size:14px;line-height:1.7;padding-left:20px}
+.refs li{margin:5px 0}
+@media screen and (max-width:980px){
+ .mosaic,.casegrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .twocol{grid-template-columns:1fr;gap:8px}
+ .metrics{grid-template-columns:repeat(2,1fr)}
+ .sheet,.interactive,.hero{padding:24px}
+ nav>div{gap:16px;padding:12px 24px}
+ main{padding:0 10px 40px}
+}
+@media screen and (max-width:640px){
+ .sheet,.interactive,.hero{padding:18px 16px}
+ main{padding:0 0 20px}
+ .brand{font-size:12px}.brand i,nav a:last-child{display:none}
+ nav>div{padding:13px 11px;gap:12px}
+ nav a{font-size:13px}
+ .mosaic,.imagepair,.triple{grid-template-columns:1fr}
+ .hero>p,.intro,body{font-size:14px}
+ .metric>b{font-size:25px}.metric>span{font-size:13px}
+ .hero .eyebrow{font-size:11px;letter-spacing:.02em}
+ .controls{gap:10px}.mode>button,.switch>button{font-size:13px;padding:10px 12px}
+ .time{padding:10px 6px;gap:6px}.time input{order:5;flex-basis:100%}
+ .time output{font-size:13px}.time button{font-size:13px;padding:8px}
+ .casegrid{gap:10px}
+ td,th{padding:6px 8px;font-size:13px}
+ .zoom{padding:7px 10px}.tools{gap:8px}
+ .chart{overflow-x:auto}.chart svg{min-width:540px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.plate{grid-template-columns:76px repeat(3,minmax(0,1fr));gap:9px 8px;text-align:center;align-items:center;font-size:14px;margin:16px 0}
+.plate>b:nth-child(4n+1){text-align:left}
+@media screen and (max-width:640px){
+ .views{grid-template-columns:60px repeat(3,minmax(0,1fr));font-size:11px;gap:8px 3px}
+ .views b{line-height:1.4}
+}
+@page{size:A4;margin:0}
+@media print{
+ html,body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact;font-size:13px;line-height:1.67;scroll-behavior:auto}
+ main{padding:0;margin:0;max-width:none}
+ nav,.hero,.interactive,#gallery,dialog{display:none!important}
+ .sheet{display:block;position:relative;width:210mm;height:296.8mm;page-break-after:always;break-inside:avoid;padding:12mm 14mm 14mm;background:white;margin:0}
+ .sheet:last-child{page-break-after:auto}
+ .reporthead,.reportfoot{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--dim);line-height:1.4}
+ .reporthead{padding-bottom:9px;margin-bottom:19px;border-bottom:1.5px solid var(--ink)}
+ .reporthead b{letter-spacing:.035em;font-family:Consolas,monospace;font-size:13px;color:var(--ink)}
+ .reportfoot{position:absolute;bottom:10.5mm;left:14mm;right:14mm;border-top:1px solid var(--line);padding-top:9px}
+ h1{font-size:39px;letter-spacing:-.035em}h2{font-size:26px;margin-bottom:9px}h3{font-size:16px;margin:17px 0 6px}
+ p{margin:8px 0}.small,small,.note,figcaption{font-size:11.8px;line-height:1.62}
+ .eyebrow{font-size:12px;margin:0 0 5px}
+ .intro{font-size:14.5px;line-height:1.77;margin:6px 0 14px}
+ table{font-size:12.5px}th,td{padding:6px 7px}
+ .scroll{margin:10px 0;overflow:visible}
+ .metrics{gap:12px;margin-top:18px}
+ .metric>span{font-size:12px}.metric>b{font-size:23px}.metric>small{font-size:11.5px}
+ .callout{margin:14px 0;padding:10px 14px;font-size:13px}
+ .imagepair{gap:10px 12px}.triple{gap:7px}
+ .legend{font-size:11.8px;column-gap:16px;row-gap:5px;margin:9px 0 0}
+ .ramp{width:115px}.chart{margin:6px 0 9px}.pic figcaption{padding:3px 0}
+ .plate{font-size:12px;grid-template-columns:70px repeat(3,minmax(0,1fr));gap:6px 7px;margin:11px 0}
+ .plate>b{font-weight:600}
+ .plate.views{gap:12px 7px;margin:17px 0}
+ .case h2{font-size:24px;margin-bottom:5px}.case h2 small{font-size:13px;letter-spacing:0;font-weight:400}
+ .case .casetext{font-size:12.5px;margin:2px 0}
+ .case .eyebrow{margin-bottom:2px}.case .reporthead{margin-bottom:13px}
+ .case .legend{margin-top:3px}.case .casecomment{font-size:13px;line-height:1.62;margin:8px 0 5px}
+ .case .note{font-size:11px;line-height:1.5;margin:3px 0}
+ .case .plate{grid-template-columns:93px repeat(3,minmax(0,1fr));gap:5px 7px;margin:8px 0}
+ #cost th,#cost td,#geometry td,#geometry th{padding-block:5px}
+ #semantic th,#semantic td{padding-block:4px}
+ #semantic .callout{margin-block:10px}
+ #visibility td,#visibility th{padding-block:3px}
+ #visibility p{margin-block:5px}
+ #visibility .legend{margin-top:5px}
+ #visibility h3{margin:10px 0 4px}
+ #visibility .scroll{margin:7px 0}
+ #visibility .chart{margin-block:4px}
+ .sheet a{text-decoration:none}
+ .cover .imagepair{margin:15px 0 8px}
+ .cover .intro{font-size:16px}
+ .id{font-size:11px}
+}
+</style></head><body>
+<main id="report"></main>
+<script id="measurements" type="application/json">{{PAYLOAD}}</script>
+<script>
+'use strict';
+const R=JSON.parse(document.getElementById('measurements').textContent), byId=id=>document.getElementById(id);
+const palettes={
+ height:['#d56a27','#e17c1c','#e79217','#eba819','#f1bb19','#ead626','#dada29','#b8de32','#78d94c','#22cc79','#0abab1','#118fcf','#5e59d9','#9e42d0','#d83fbd'],
+ semantic:['','#7163c5','#ea6d37','#37a9a0','#a3acb4','#a3acb4'],
+ error:['','#159688','#ed9332','#d34468']
+};
+const decodeRGB=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+const cHeight=palettes.height.map(decodeRGB), cSem=palettes.semantic.map(decodeRGB), cErr=palettes.error.map(decodeRGB);
+const voxelCache=new WeakMap();
+function grid(frame){
+ if(voxelCache.has(frame))return voxelCache.get(frame);
+ const raw=atob(frame.grid), out=new Uint8Array(128*128*15);
+ let j=0;
+ for(let i=0;i<raw.length;i++){
+   const b=raw.charCodeAt(i);
+   if(b<128)out[j++]=b;
+   else {const n=raw.charCodeAt(++i);out.fill(b&127,j,j+n);j+=n}
+ }
+ if(j!==out.length)throw Error("Corrupt grid "+frame.id);
+ voxelCache.set(frame,out);return out
+}
+const views={
+ front:{az:0,el:22,cx:10,dist:13.0,zc:-.4,scale:.695,ortho:false},
+ side:{az:36,el:36,cx:20,dist:43,zc:-.5,scale:.74,ortho:false},
+ top:{az:0,el:90,cx:25.6,dist:58,zc:0,scale:27,ortho:true}
+};
+function payload(frame,mode,scope){
+ const v=grid(frame),a=new Uint8Array(v.length);
+ for(let i=0;i<v.length;i++){
+  const m=v[i],g=m&7,s1=m&8,s2=m&16,j=m>>>5;
+  if(g===7 && (scope==='observed'||mode==='err'||mode==='gt'||mode==='labels'))continue;
+  if(mode==='err')a[i]=s2?(g===0?2:1):(g>0?3:0);
+  else if(mode==='joint')a[i]=j;
+  else if(mode==='labels')a[i]=g;
+  else if((mode==='s1'&&s1)||(mode==='s2'&&s2)||(mode==='gt'&&g>0))a[i]=(i>>14)+1;
+ }
+ return a
+}
+// Perspective ray traversal of the original 0.4 m cubes. Only the first occupied
+// surface on each display ray is visible. Voxels are never interpolated or filled.
+function render(canvas,frame,mode,cam=views.front,scope='all',width=760,aspect=16/9){
+ const w=canvas.width=width,h=canvas.height=Math.round(w/aspect);
+ const ctx=canvas.getContext('2d',{alpha:false}),im=ctx.createImageData(w,h),buf=im.data;
+ const vals=payload(frame,mode,scope);
+ const colors=mode==='err'?cErr:(mode==='joint'||mode==='labels')?cSem:[null,...cHeight];
+ const yaw=cam.az*Math.PI/180,phi=cam.el*Math.PI/180,ca=Math.cos(yaw),sa=Math.sin(yaw),cp=Math.cos(phi),sp=Math.sin(phi);
+ const fx=cp*ca,fy=cp*sa,fz=-sp,upx=sp*ca,upy=sp*sa,upz=cp;
+ const px=(cam.cx-fx*cam.dist)*2.5,py=64-fy*cam.dist*2.5,pz=(cam.zc-fz*cam.dist+3)*2.5;
+ const step=cam.ortho?5*cam.scale/h:2*cam.scale/w;
+ const zmax=cam.zmax||15;
+ let offset=0;
+ for(let iy=0;iy<h;iy++){
+  const v=(h*.5-iy-.5)*step;
+  const baseR=239+Math.round(7*iy/h),baseG=244+Math.round(5*iy/h),baseB=247+Math.round(4*iy/h);
+  for(let ix=0;ix<w;ix++,offset+=4){
+   const u=(ix+.5-w*.5)*step;
+   let x0=px,y0=py,z0=pz,dx=fx,dy=fy,dz=fz;
+   if(cam.ortho){x0+=u*sa+v*upx;y0+=-u*ca+v*upy;z0+=v*upz}
+   else {dx+=u*sa+v*upx;dy+=-u*ca+v*upy;dz+=v*upz}
+   if(Math.abs(dx)<1e-10)dx=1e-10;
+   if(Math.abs(dy)<1e-10)dy=1e-10;
+   if(Math.abs(dz)<1e-10)dz=1e-10;
+   buf[offset]=baseR;buf[offset+1]=baseG;buf[offset+2]=baseB;buf[offset+3]=255;
+   const sx=dx>0?1:-1,sy=dy>0?1:-1,sz=dz>0?1:-1;
+   const ax=((sx>0?0:128)-x0)/dx,ay=((sy>0?0:128)-y0)/dy,az=((sz>0?0:zmax)-z0)/dz;
+   let t=Math.max(0,ax,ay,az),face=t===ax?0:t===ay?1:2;
+   if(t>=Math.min(((sx>0?128:0)-x0)/dx,((sy>0?128:0)-y0)/dy,((sz>0?zmax:0)-z0)/dz))continue;
+   let x=Math.floor(x0+(t+1e-6)*dx),y=Math.floor(y0+(t+1e-6)*dy),z=Math.floor(z0+(t+1e-6)*dz);
+   let tx=(x+(sx>0?1:0)-x0)/dx,ty=(y+(sy>0?1:0)-y0)/dy,tz=(z+(sz>0?1:0)-z0)/dz;
+   const hx=sx/dx,hy=sy/dy,hz=sz/dz;
+   while(x>=0&&x<128&&y>=0&&y<128&&z>=0&&z<zmax){
+    const value=vals[(z<<14)+(x<<7)+y];
+    if(value){
+     const c=colors[value],lx=x0+t*dx-x,ly=y0+t*dy-y,lz=z0+t*dz-z;
+     const ex=Math.min(lx,1-lx),ey=Math.min(ly,1-ly),ez=Math.min(lz,1-lz);
+     const edge=face===0?Math.min(ey,ez):face===1?Math.min(ex,ez):Math.min(ex,ey);
+     const delta=cam.ortho?step:step*t;
+     const line=Math.max(0,Math.min(1, (.032-edge)/Math.max(.024,delta)+.21));
+     const shade=(face===2?(sz<0?1:.63):face===0?.78:.88)*(1-.43*line);
+     const haze=cam.ortho?.025:Math.min(.13,.0008*t);
+     buf[offset]=c[0]*shade*(1-haze)+baseR*haze;
+     buf[offset+1]=c[1]*shade*(1-haze)+baseG*haze;
+     buf[offset+2]=c[2]*shade*(1-haze)+baseB*haze;
+     break
+    }
+    if(tx<=ty&&tx<=tz){x+=sx;t=tx;tx+=hx;face=0}
+    else if(ty<=tz){y+=sy;t=ty;ty+=hy;face=1}
+    else{z+=sz;t=tz;tz+=hz;face=2}
+   }
+  }
+ }
+ ctx.putImageData(im,0,0)
+}
+function radarPlot(canvas,f,width=760){
+ const w=canvas.width=width,h=canvas.height=Math.round(w*9/16),g=canvas.getContext('2d'),k=w/760;
+ g.fillStyle='#eff3f6';g.fillRect(0,0,w,h);
+ g.save();g.scale(k,k);
+ const q=7.35,oy=399,ox=380;
+ g.fillStyle='#e7edf1';g.fillRect(ox-q*25.6,oy-51.2*q,q*51.2,q*51.2);
+ g.font='29px Segoe UI, sans-serif'; g.fillStyle='#415a68';g.textAlign='right';
+ for(let i=0;i<=4;i++){
+  let yy=oy-12.8*q*i;
+  g.strokeStyle='#c2cfd7';g.lineWidth=1.2;g.beginPath();g.moveTo(ox-25.6*q,yy);g.lineTo(ox+25.6*q,yy);g.stroke();
+  g.fillText((12.8*i).toFixed(1)+' m',ox-25.6*q-14,yy+6);
+  g.beginPath();g.moveTo(ox-25.6*q+12.8*q*i,oy);g.lineTo(ox-25.6*q+12.8*q*i,oy-51.2*q);g.stroke()
+ }
+ for(const [x,y] of f.radar){g.beginPath();g.arc(ox-y*q,oy-x*q,5.1,0,Math.PI*2);g.fillStyle='#d85821';g.fill();g.strokeStyle='#ffffff';g.lineWidth=1.2;g.stroke()}
+ g.fillStyle='#162f48';g.beginPath();g.moveTo(ox,oy-10);g.lineTo(ox-9,oy+9);g.lineTo(ox+9,oy+9);g.closePath();g.fill();
+ g.textAlign='left';g.font='bold 40px Segoe UI';g.fillText(f.radar.length,603,57);g.font='28px Segoe UI';g.fillText('points',603,92);
+ g.restore()
+}
+// UI START
+
+const M=R.models,S1=M.stage1,S2=M.stage2,J=M.joint_dev,A=S1.scores.full.threshold,B=S2.scores.full.threshold,N=J.scores.full.native;
+const pct=(v,p=2)=>v===null?'—':(100*v).toFixed(p)+'%',fix=(x,p=2)=>Number(x).toFixed(p),num=n=>n.toLocaleString('en-US');
+const pp=(a,b)=>((b>=a?'+':'')+fix((b-a)*100)),iou=s=>s.tp/(s.tp+s.fp+s.fn);
+const photo=f=>'data:image/jpeg;base64,'+f.jpg;
+const table=(cols,rows,em=-1)=>`<div class="scroll"><table><thead><tr>${cols.map(c=>'<th scope="col">'+c+'</th>').join('')}</tr></thead>
+<tbody>${rows.map((r,n)=>'<tr'+(n===em?' class="em"':'')+'>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
+const metric=(label,value,detail)=>`<div class="metric"><span>${label}</span><b>${value}</b><small>${detail}</small></div>`;
+const headlineStats=`<div class="metrics">
+${metric('Stage 2 占用 IoU',pct(B.iou[1]),'较 Stage 1 提升 '+fix(100*R.paired.delta)+' 个百分点')}
+${metric('Stage 2 点云距离 CD',fix(S2.depth.cd,4)+' m','双向欧氏距离，按帧平均')}
+${metric('联合模型占用类 mIoU',pct(N.miou),'障碍物、前景与地面')}
+${metric('Stage 2 端到端 P95',fix(S2.profile.end_to_end.p95_ms)+' ms','RTX 4080 Laptop · 单帧')}
+</div>`;
+const swatch=(color,label)=>`<span><i class="key" style="background:${color}"></i>${label}</span>`;
+const heightKey=`<span>体素中心高度 &nbsp; −2.8 m <i class="ramp" style="background:linear-gradient(90deg,${palettes.height.join(',')})"></i> +2.8 m</span>`;
+const errKey=['命中','误占','漏检'].map((v,i)=>swatch(palettes.error[i+1],v)).join('');
+const semKey=['障碍物','前景','地面','仅粗标注'].map((v,i)=>swatch(palettes.semantic[i+1],v)).join('');
+const geomKey=`<div class="legend">${heightKey}${errKey}</div>`;
+const traceKey=`<div class="legend"><span><i class="linekey" style="background:var(--s1)"></i>Stage 1</span><span><i class="linekey" style="background:var(--sea)"></i>Stage 2</span></div>`;
+const interpretations={
+ 'scene-0106':'第 21 帧多命中 309 个占用体素，同时多出 46 个误占。此处 IoU 提升主要来自漏检减少。第 25 帧的 CD 从 0.46 m 降至 0.35 m。',
+ 'scene-0015':'第 21 帧的误占减少 449 个，但漏检增加 21 个。第 25 帧的误占和漏检同时下降，IoU 增幅扩大到 7.4 个百分点。',
+ 'scene-0107':'第 17 帧的 CD 从 1.15 m 降至 0.63 m。第 25 帧的误占减少 1,106 个，漏检却增加 6 个，CD 也略有上升。两个指标关注不同误差。',
+ 'scene-0275':'这是全验证集 Stage 2 占用 IoU 最低的场景。第 21 帧仍有 4,592 个误占，约为命中数的 5.7 倍。图中的高层色块须结合可观测掩码判读。',
+ 'scene-0632':'这是全验证集 Stage 2 占用 IoU 最高的场景。第 21 帧的误占减少 1,272 个，CD 从 0.67 m 降到 0.47 m。个例无法确定降雨对传感器的影响。',
+ 'scene-0637':'第 21 帧新增 159 个命中，误占减少 481 个。IoU 上升的同时 CD 从 1.17 m 增至 1.21 m，体素重合度和射线深度误差需要分别判断。',
+ 'scene-1073':'第 17 帧的有效雷达输入只有 8 个点。第 25 帧的 IoU 略有上升，但 CD 从 0.91 m 增至 1.40 m。夜间与稀疏回波的效应在这个案例中无法分离。',
+ 'scene-0777':'完整场景 IoU 只提升 0.13 个百分点。9 帧展示窗口内有 4 帧回落。第 25 帧 CD 从 0.61 m 增至 1.28 m，提示场景均值可能掩盖帧间波动。'
+};
+function lineplot(lines,{min=0,max=0.40,left=1,right=40,step=4,ticks=[1,10,20,30,40],active=null,window=false,desc='占用 IoU',height=168}={}){
+ const w=680,h=height,l=47,r=w-16,t=13,b=h-30;
+ const x=n=>l+(r-l)*(n-left)/(right-left),y=v=>b-(b-t)*(v-min)/(max-min);
+ const color=['#526d9c','#007965'];
+ let s=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${desc}" width="100%">`;
+ if(window)s+=`<rect x="${x(16.5)}" y="${t}" width="${x(25.5)-x(16.5)}" height="${b-t}" fill="#e5f3ef"/>`;
+ for(let i=0;i<=step;i++){
+  const v=min+i*(max-min)/step,z=y(v);
+  s+=`<path d="M${l} ${z} H${r}" stroke="#d2dde0"/><text x="${l-8}" y="${z+4}" text-anchor="end">${pct(v,0)}</text>`
+ }
+ for(let n of ticks)s+=`<text x="${x(n)}" y="${h-8}" text-anchor="middle">${left===1?n:fix(n/100)}</text>`;
+ if(active!=null)s+=`<path stroke="#537783" stroke-dasharray="4 3" d="M${x(active)} ${t}V${b}"/>`;
+ lines.forEach((values,j)=>{
+  s+=`<polyline fill="none" stroke="${color[j]}" stroke-linejoin="round" stroke-width="2.3" points="${values.map((v,i)=>x(left+i)+','+y(v)).join(' ')}"/>`;
+  const target=active??left+values.indexOf(Math.max(...values));
+  s+=`<circle cx="${x(target)}" cy="${y(values[target-left])}" r="4" fill="${color[j]}" stroke="white" stroke-width="1.3"/>`
+ });
+ return s+'</svg>'
+}
+function action(name,group,label,on=false){
+ return `<button data-${group}="${name}" type="button" aria-pressed="${on}">${label}</button>`
+}
+const tileTitles={photo:'前视相机',radar:'输入雷达 · 俯视',s1:'Stage 1 · 几何',s2:'Stage 2 · 几何',gt:'LiDAR · 可观测占用',err:'Stage 2 · 几何误差',labels:'LiDAR · 语义标注',joint:'联合模型 · 语义'};
+const notes={
+ photo:'对应的 CAM_FRONT 关键帧。相机只提供场景参照，不参与训练和推理。',
+ radar:'橙点表示五路雷达经过时间对齐、有效性筛选和范围裁切后的 XYZ 点。三角形为车辆原点，向上为前方。',
+ s1:'几何网络按开发集阈值 0.53 输出。颜色表示体素中心高度。',
+ s2:'加入冻结教师的几何网络按开发集阈值 0.50 输出。颜色表示高度，悬空体素也保留。',
+ gt:'仅显示 LiDAR 命中的占用格。未测到的空白处可能存在物体。',
+ err:'仅在有真值处检查 Stage 2。空闲预测正确的体素和未知区域都隐藏。',
+ labels:'单帧 LiDAR 回波按 lidarseg 映射到三种占用类。冲突位置单独显示。',
+ joint:'对联合概率取最大类，空闲隐藏。语义类别不能用于判定可通行性。'
+};
+function interactive(){
+ const sceneOptions=R.scenes.map((s,i)=>`<option value="${i}">${String(i+1).padStart(2,'0')}　${s.label} · ${s.scene}</option>`).join('');
+ return `<section class="hero"><p class="eyebrow">nuScenes v1.0-trainval　 /　 150 个验证场景　 /　 6,019 帧</p>
+ <h1>雷达三维占用重建</h1>
+ <p class="intro">两阶段训练让全部 150 个场景的占用 IoU 上升。收益主要来自误占减少，同时前向 25.6 m 以外的召回率下降了 4.84 个百分点。</p>${headlineStats}</section>
+ <section class="interactive" id="viewer"><div class="headline"><h2>逐帧对照</h2>
+ <div class="mode">${action('geometry','mode','几何重建',true)}${action('semantics','mode','语义对照')}</div></div>
+ <div class="tools"><select aria-label="验证场景" id="scene">${sceneOptions}</select>
+ <div class="controls"><div class="switch">${action('front','cam','前视',true)}${action('side','cam','斜视')}${action('top','cam','俯视')}</div>
+ <div class="switch">${action('all','scope','完整预测',true)}${action('observed','scope','仅有观测')}</div></div></div>
+ <div class="mosaic" id="tiles"></div>
+ <div class="time"><button type="button" id="back" aria-label="上一帧">上一帧</button><button type="button" class="primary" id="play">播放</button><button type="button" id="next" aria-label="下一帧">下一帧</button>
+ <input id="scrub" type="range" min="0" max="8" step="1" value="4" aria-label="帧序号"><output id="frameLabel"></output></div>
+ <div id="keys"></div>
+ <p class="note">拖动体素图可同步旋转，放大后用滚轮缩放。切回预设视角可复位。相机和雷达图视角固定。完整预测含未知区域，误差图只画有标注的体素。IoU 按整个三维网格中可评分的体素统计。</p>
+ <div id="caseRead"></div>
+ <div class="twocol"><div><h3>场景内 40 帧的占用 IoU</h3>${traceKey}<div id="timeline" class="chart"></div><p class="note">横轴为帧序号，浅色区标出第 17 至 25 帧，虚线指向当前帧。模型对每帧独立推理。</p></div><div id="reading"></div></div>
+ <details><summary>当前帧的时间与样本编号</summary><p class="id" id="sample"></p></details>
+ </section><section class="sheet" id="gallery"><p class="eyebrow">Scene index</p><h2>八个场景的完整片段得分</h2>
+ <p>点击前视图切换场景。下列 IoU 以每个场景的全部 40 帧计数，播放窗口只展示其中连续 9 帧。案例按场景类型与得分范围选取，覆盖全验证集的高低两端。</p>
+ <div class="casegrid">${R.scenes.map((s,i)=>`<button type="button" data-case="${i}"><img loading="lazy" src="${photo(s.frames[4])}" alt="${s.label}"><span>${s.scene.slice(6)}　${s.label}</span><small>S1 ${pct(s.iou[0])}　→　S2 ${pct(s.iou[1])}</small></button>`).join('')}</div></section>
+ <dialog id="zoom"><div class="headline"><b id="zoomtitle"></b><button type="button" id="close">关闭</button></div><div id="zoompic"></div><div id="zoomnote"></div></dialog>`
+}
+const ui={scene:0,frame:4,mode:'geometry',scope:'all',cam:{...views.front},timer:null,playing:false,zoom:null};
+const activeFrame=()=>R.scenes[ui.scene].frames[ui.frame];
+let quick=false,drawJob=0,restore;
+function drawView(light=false){
+ const frame=activeFrame();
+ const draw=(host,w)=>{
+  const mode=host.dataset.layer;
+  if(mode==='photo'){if(host.dataset.token!==frame.id){host.src=photo(frame);host.dataset.token=frame.id}}
+  else if(mode==='radar'){if(host.dataset.token!==frame.id){radarPlot(host,frame);host.dataset.token=frame.id}}
+  else render(host,frame,mode,ui.cam,ui.scope,w)
+ };
+ const zoom=byId('zoom');
+ if(zoom.open){draw(byId('zoompic').firstElementChild,light?550:1550);return}
+ for(const host of byId('tiles').querySelectorAll('[data-layer]'))draw(host,light?340:Math.max(690,Math.min(1100,Math.floor(host.clientWidth*2.2))));
+}
+function queueDraw(){
+ if(!drawJob)drawJob=requestAnimationFrame(()=>{drawJob=0;drawView(true)});
+ clearTimeout(restore);restore=setTimeout(()=>drawView(),160)
+}
+function mark(group,val){for(const b of document.querySelectorAll('button[data-'+group+']'))b.setAttribute('aria-pressed',String(b.dataset[group]===val))}
+function gestures(el){
+ let down=null;
+ el.addEventListener('pointerdown',e=>{if(e.button!==0)return;stop();down=[e.clientX,e.clientY,ui.cam.az,ui.cam.el];el.setPointerCapture(e.pointerId)});
+ el.addEventListener('pointermove',e=>{
+  if(!down)return;
+  mark('cam','');ui.cam.az=down[2]-(e.clientX-down[0])*.36;ui.cam.el=Math.max(ui.cam.ortho?8:18,Math.min(90,down[3]+(e.clientY-down[1])*.27));queueDraw()
+ });
+ el.addEventListener('lostpointercapture',()=>{down=null;queueDraw()});
+ el.addEventListener('wheel',e=>{
+  if(e.ctrlKey||!byId('zoom').open)return;
+  e.preventDefault();const m=ui.cam.ortho?27:.7;
+  ui.cam.scale=Math.max(.28*m,Math.min(2*m,ui.cam.scale*Math.exp(Math.sign(e.deltaY)*.11)));mark('cam','');queueDraw()
+ },{passive:false})
+}
+function keyFor(k){return k==='joint'||k==='labels'?semKey:k==='err'?errKey:k==='radar'||k==='photo'?'':heightKey}
+function tile(mode){
+ const el=document.createElement(mode==='photo'?'img':'canvas');
+ el.dataset.layer=mode;el.setAttribute('aria-label',tileTitles[mode]);if(mode==='photo')el.alt='nuScenes CAM_FRONT';
+ if(mode!=='photo'&&mode!=='radar')gestures(el);
+ return el
+}
+function enlarge(k){
+ stop();const dialog=byId('zoom');
+ byId('zoomtitle').textContent=R.scenes[ui.scene].scene+'　·　第 '+activeFrame().n+' 帧　/　'+tileTitles[k];
+ byId('zoompic').replaceChildren(tile(k));byId('zoomnote').innerHTML=`<div class="legend">${keyFor(k)}</div><p class="note">${notes[k]}</p>`;
+ dialog.showModal();drawView()
+}
+function setTiles(){
+ const geom=ui.mode==='geometry',list=geom?['photo','s1','s2','radar','gt','err']:['photo','labels','joint','radar','gt','err'];
+ const container=byId('tiles');container.replaceChildren();
+ for(const k of list){
+  const fig=document.createElement('figure');fig.className='tile';
+  fig.innerHTML=`<div class="capt">${tileTitles[k]}<small id="meta-${k}"></small></div><button class="zoom" type="button" aria-label="放大${tileTitles[k]}">放大</button>`;
+  const a=tile(k);fig.insertBefore(a,fig.lastElementChild);fig.lastElementChild.onclick=()=>enlarge(k);
+  if(k==='photo')a.onclick=()=>enlarge(k);container.append(fig);
+ }
+ byId('keys').innerHTML=geom?geomKey:`<div class="legend">${semKey}${heightKey}${errKey}</div>`
+}
+function showFrame(light=false){
+ const c=R.scenes[ui.scene],f=activeFrame(),s=f.stats[1];
+ byId('frameLabel').textContent='第 '+f.n+' 帧 · +'+fix(f.t)+' s';
+ byId('scrub').value=ui.frame;
+ byId('back').disabled=ui.frame===0;byId('next').disabled=ui.frame===8;
+ const meta={photo:fix(f.camera_ms,1)+' ms',radar:f.radar.length+' 点',s1:'IoU '+pct(iou(f.stats[0])),s2:'IoU '+pct(iou(s)),joint:'SC '+pct(iou(f.stats[2])),gt:num(s.tp+s.fn)+' 占用格',err:num(s.fp)+' 误占',labels:'lidarseg'};
+ for(const k in meta)if(byId('meta-'+k))byId('meta-'+k).textContent=meta[k];
+ byId('sample').textContent='Sample '+f.id+'  /  CAM_FRONT '+f.camera_token+'  /  Reference time '+f.ref_ns+' ns';
+ byId('caseRead').innerHTML=table(['本帧','占用 IoU','精确率','召回率','命中','误占','漏检','CD (m)','深度 MAE (m)'],f.stats.map((v,i)=>[['Stage 1','Stage 2','联合模型'][i],pct(iou(v)),pct(v.tp/(v.tp+v.fp)),pct(v.tp/(v.tp+v.fn)),num(v.tp),num(v.fp),num(v.fn),i<2?fix(f.geo[i].cd,3):'—',i<2?fix(f.geo[i].mae):'—']),1)
+  +`<p class="note">Stage 2 预测 ${num(s.occupied)} 个占用格，${num(s.unknown)} 个在未知区域。仅有 ${num(s.tp+s.fp)} 个可与观测比对。当前帧有效网格覆盖率为 ${pct(s.known/245760)}。</p>`;
+ byId('timeline').innerHTML=lineplot(c.series.slice(0,2),{active:f.n,window:true,max:.5,step:5});
+ byId('reading').innerHTML=`<h3>${c.scene}　${c.label}</h3><p class="note">${c.description}。本场景 40 帧 IoU 从 ${pct(c.iou[0])} 变为 ${pct(c.iou[1])}。</p><p>${interpretations[c.scene]}</p>`;
+ drawView(light)
+}
+function stop(){ui.playing=false;clearTimeout(ui.timer);byId('play').textContent='播放'}
+function advance(){
+ if(!ui.playing)return;
+ const t=performance.now();ui.frame=(ui.frame+1)%9;showFrame(true);
+ const duration=ui.frame===8?750:1000*(R.scenes[ui.scene].frames[ui.frame+1].t-activeFrame().t);
+ ui.timer=setTimeout(advance,Math.max(50,duration-(performance.now()-t)))
+}
+function selectCase(i){stop();ui.scene=i;ui.frame=4;byId('scene').value=i;setTiles();showFrame()}
+function initViewer(){
+ byId('scene').onchange=e=>selectCase(+e.target.value);
+ for(const b of document.querySelectorAll('[data-case]'))b.onclick=()=>{selectCase(+b.dataset.case);byId('viewer').scrollIntoView()};
+ for(const b of document.querySelectorAll('[data-cam]'))b.onclick=()=>{mark('cam',b.dataset.cam);ui.cam={...views[b.dataset.cam]};drawView()};
+ for(const b of document.querySelectorAll('[data-scope]'))b.onclick=()=>{mark('scope',b.dataset.scope);ui.scope=b.dataset.scope;drawView()};
+ for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>{mark('mode',b.dataset.mode);ui.mode=b.dataset.mode;setTiles();showFrame()};
+ byId('play').onclick=()=>{if(ui.playing){stop();showFrame()}else{ui.playing=true;byId('play').textContent='暂停';advance()}};
+ byId('back').onclick=()=>{stop();ui.frame=Math.max(0,ui.frame-1);showFrame()};
+ byId('next').onclick=()=>{stop();ui.frame=Math.min(8,ui.frame+1);showFrame()};
+ byId('scrub').oninput=e=>{stop();ui.frame=+e.target.value;showFrame(true);queueDraw()};
+ byId('close').onclick=()=>byId('zoom').close();
+ byId('zoom').onclose=()=>drawView();
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+ selectCase(0)
+}
+// ANALYSIS START
+
+const V=R.visibility;
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const totals=key=>V.layers[key].map(sum);
+const [tp1,fp1,fn1,u1]=totals('stage1'),[tp2,fp2,fn2,u2]=totals('stage2');
+const unknownShare=u2/(u2+tp2+fp2);
+const sNames={stage1:'Stage 1',stage2:'Stage 2',joint_dev:'联合微调',direct_dev:'直接四类',conditional_dev:'条件语义',binary:'直接二值',probe:'固定特征'};
+const sheet=(id,tag,body,cls='')=>`<section class="sheet ${cls}" id="${id}"><div class="reporthead"><b>4D-ROLLS　/　nuScenes</b><span>雷达三维占用重建　 ·　性能分析</span></div><div class="sheetbody"><div class="eyebrow">${tag}</div>${body}</div><div class="reportfoot"><span>nuScenes v1.0-trainval　 /　 单帧雷达　 /　 0.4 m 体素</span><b></b></div></section>`;
+function still(i,j,k,label='',angle='front',scope='all',w=730){
+ const frame=R.scenes[i].frames[j];
+ const art=k==='photo'?`<img alt="${R.scenes[i].label}前视图" src="${photo(frame)}">`:`<canvas data-still="${[i,j,k,angle,scope,w].join(':')}" aria-label="${tileTitles[k]}"></canvas>`;
+ return `<figure class="pic">${art}${label?'<figcaption>'+label+'</figcaption>':''}</figure>`
+}
+function scatter(){
+ const w=680,h=198,l=42,r=668,t=15,b=164,xx=i=>l+(r-l)*i/149,yy=v=>b-(b-t)*v/.30;
+ let s=`<svg width="100%" viewBox="0 0 680 198" role="img" aria-label="按 Stage 2 占用 IoU 排序的 150 个场景配对结果">`;
+ for(let v of [0,.10,.20,.30])s+=`<path d="M${l} ${yy(v)}H${r}" stroke="#d2dde0"/><text x="34" y="${yy(v)+4}" text-anchor="end">${pct(v,0)}</text>`;
+ for(const [i,c] of [...R.population].sort((a,b)=>a.iou[1]-b.iou[1]).entries()){
+  const x=xx(i),a=yy(c.iou[0]),b=yy(c.iou[1]);
+  s+=`<g><title>${c.scene} · ${pct(c.iou[0])} → ${pct(c.iou[1])}</title><path d="M${x} ${a}V${b}" stroke="#adbfc6"/><circle cx="${x}" cy="${a}" r="1.95" fill="#526d9c"/><circle cx="${x}" cy="${b}" r="1.95" fill="#007965"/></g>`
+ }
+ for(let i of [1,30,60,90,120,150])s+=`<text x="${xx(i-1)}" y="185" text-anchor="middle">${i}</text>`;
+ return s+'</svg>'
+}
+function layersPlot(){
+ const x=i=>55+42*i,y=v=>117-21*v/1e6;
+ let s='<svg width="100%" viewBox="0 0 680 142" role="img" aria-label="各高度层的 Stage 1 与 Stage 2 误占体素，单位百万">';
+ for(let i=0;i<=5;i++){
+  const b=y(i*1e6);
+  s+=`<path d="M30 ${b}H669" stroke="#d2dde0"/><text x="21" text-anchor="end" y="${b+4}">${i}</text>`
+ }
+ for(let z=0;z<15;z++){
+  s+=`<text x="${x(z)}" text-anchor="middle" y="135">${fix(z*.4-2.8,1)}</text>`;
+  ['stage1','stage2'].forEach((k,i)=>{
+   const value=V.layers[k][1][z];
+   s+=`<rect x="${x(z)+(i?1:-14)}" y="${y(value)}" width="13" height="${117-y(value)}" fill="${i?'#007965':'#526d9c'}"><title>${k} · ${num(value)} 个误占</title></rect>`
+  })
+ }
+ return s+'</svg>'
+}
+function geometryPage(){
+ const regionRows=[];
+ for(let [name,k] of [['全域','full'],['近场','near'],['远场','far']]){
+  const [a,b]=[S1,S2].map(m=>m.scores[k].threshold);
+  regionRows.push([name,...[a,b].map(r=>pct(r.iou[1])),pp(a.iou[1],b.iou[1]),pct(a.precision[1])+' → '+pct(b.precision[1]),pct(a.recall[1])+' → '+pct(b.recall[1])])
+ }
+ const depthRows=[S1,S2].map((m,i)=>['Stage '+(i+1),fix(m.depth.cd,4),fix(m.depth.mae,4),fix(m.depth.rmse,4),fix(m.depth.absrel,4),pct(m.depth.miss),num(m.depth.hits)]);
+ const betterCD=R.population.filter(p=>p.depth[1].cd<p.depth[0].cd).length;
+ return sheet('geometry','01　/　Geometry',`
+ <h2>整体重合度提高，远场漏检增加</h2>
+ <p class="intro">Stage 2 在可观测区域减少了 ${num(fp1-fp2)} 个误占和 ${num(fn1-fn2)} 个漏检。按场景配对重采样，IoU 增幅的 95% 区间为 ${R.paired.interval95.map(x=>fix(x*100)).join(' 至 ')} 个百分点。</p>
+ ${table(['前向范围','S1 IoU','S2 IoU','变化 (百分点)','精确率 S1 → S2','召回率 S1 → S2'],regionRows,0)}
+ <p class="note">近场为前向 0 至 25.6 m，远场为 25.6 至 51.2 m，两者都保留全部侧向范围。阈值分别为 0.53、0.50。二类直接取最大概率时，两阶段的 IoU 为 ${pct(S1.scores.full.sc.iou[1])}、${pct(S2.scores.full.sc.iou[1])}。</p>
+ <div class="callout caution">远场少了 ${num(S1.scores.far.threshold.matrix[0][1]-S2.scores.far.threshold.matrix[0][1])} 个误占，同时多了 ${num(S2.scores.far.threshold.matrix[1][0]-S1.scores.far.threshold.matrix[1][0])} 个漏检。若重点关注远处障碍物，需要单独检查召回率。</div>
+ <h3>150 个验证场景的占用 IoU</h3>
+ ${traceKey}<div class="chart widechart">${scatter()}</div>
+ <p class="note">每条竖线连接同一场景的两次测量，横轴按 Stage 2 得分从低到高排序。完整场景全部提升。逐帧比较时，${num(R.better)} 帧提高，${R.worse} 帧下降。</p>
+ <h3>沿真实 LiDAR 方向的几何误差</h3>
+ ${table(['模型','CD (m)','MAE (m)','RMSE (m)','AbsRel','未命中率','命中射线'],depthRows,1)}
+ <p>对 ${num(S2.depth.rays)} 条射线逐一搜索首个预测占用。CD 降低 ${pct(1-S2.depth.cd/S1.depth.cd,1)}，但只有 ${betterCD} 个场景的 CD 下降。体素重合度提高时，重建表面仍可能偏离真实深度。</p>
+ <p class="note">CD 先计算实测点和重建点之间的双向平均最近邻距离，再按帧等权平均。深度误差只使用命中射线。两个阶段命中集合不同，因此同时报告未命中率。</p>`)
+}
+function visibilityPage(){
+ const counts=Object.keys(V.by_points).sort((a,b)=>parseInt(a)-parseInt(b)).map(k=>{
+  const g=V.by_points[k],v=['stage1','stage2','joint_dev'].map(s=>{const [tp,fp,fn]=g.counts[s];return tp/(tp+fp+fn)});
+  return [k,num(g.frames),pct(v[0]),pct(v[1]),pp(v[0],v[1]),pct(v[2])]
+ });
+ const z1=V.layers.stage1[1],z2=V.layers.stage2[1];
+ return sheet('visibility','02　/　Observation coverage',`
+ <h2>完整预测有多大比例能被验证？</h2>
+ <p class="intro">验证集每帧有 245,760 个网格位置。全体帧中只有 ${pct(V.known/V.cells)} 的位置有空闲或占用证据。Stage 2 预测的占用格中有 ${pct(unknownShare)} 落在未知区域，当前标签无法判断这些格子对错。</p>
+ <div class="triple">${still(3,4,'s2','完整预测 · 全部占用格')}${still(3,4,'s2','同一预测 · 仅可评分格','front','observed')}${still(3,4,'gt','LiDAR 回波 · 验证参照')}</div>
+ <div class="legend">${heightKey}<span>scene-0275　/　第 21 帧，前向透视</span></div>
+ <p class="note">中图只改变显示掩码。灰白背景可能表示空闲、未知或视野外。左图的高层色块在中图消失时，不能据此断定该色块是误占。</p>
+ ${table(['模型','预测占用总数','可验证命中','可验证误占','未知区域预测','未知占比'],['stage1','stage2','joint_dev'].map(k=>{const [t,f,n,u]=totals(k);return [sNames[k],num(t+f+u),num(t),num(f),num(u),pct(u/(t+f+u))]}),1)}
+ <h3>不同高度的误占数 <small>　纵轴为百万体素，横轴为中心高度 (m)</small></h3>
+ ${traceKey}<div class="chart widechart">${layersPlot()}</div>
+ <p>0.4 至 1.2 m 的三个高度层合计减少 ${num(sum(z1.slice(8,11))-sum(z2.slice(8,11)))} 个误占。最高层中心为 2.8 m，误占从 ${num(z1[14])} 增至 ${num(z2[14])}。高层边界值得单独复查。</p>
+ <h3>按每帧有效雷达点数分组</h3>
+ ${table(['雷达点 / 帧','帧数','S1 IoU','S2 IoU','变化 (百分点)','联合 SC'],counts)}
+ <p class="note">五雷达合并、过滤和裁切后按点数分组。组间道路环境也有差异，点数与得分的关联不能解释为因果关系。</p>`)
+}
+function semanticPage(){
+ const modelRows=['probe','joint_dev','direct_dev','conditional_dev','binary'].map(k=>{
+  const m=M[k],v=m.scores.full,o=v.native;
+  return [sNames[k],pct(v.sc.iou[1]),pct(v.threshold.iou[1]),o?pct(o.iou[1]):'—',o?pct(o.iou[2]):'—',o?pct(o.iou[3]):'—',o?pct(o.miou):'—']
+ });
+ const labels=['空闲','障碍物','前景','地面'];
+ return sheet('semantic','03　/　Semantic occupancy',`
+ <h2>语义分类的短板是前景识别</h2>
+ <p class="intro">固定几何特征时，模型没有预测出前景。联合微调后，前景 IoU 为 ${pct(N.iou[2])}。直接四类分类的占用类 mIoU 最高，单次训练结果尚不能证明预训练带来语义优势。</p>
+ <div class="triple">${still(1,4,'photo','前视参照 · scene-0015 第 21 帧')}${still(1,4,'labels','LiDAR 回波的语义标注')}${still(1,4,'joint','联合模型 · 仅有观测','front','observed')}</div>
+ <div class="legend">${semKey}</div>
+ <h3>在相同验证集上比较输出</h3>
+ ${table(['模型','硬标签 SC','阈值 SC','障碍物','前景','地面','占用类 mIoU'],modelRows,1)}
+ <p class="note">硬标签 SC 将四类 argmax 中的三个非空类别合并。阈值 SC 单独对占用概率 g 判定。直接二值模型的硬标签取两类 argmax。仅最后三行使用等预算从头训练，均为 12,132 次更新。前两行还使用了两阶段几何训练。</p>
+ <h3>联合模型的四类混淆矩阵</h3>
+ ${table(['真值 ↓　预测 →',...labels,'召回率','IoU'],N.matrix.map((a,i)=>[labels[i],...a.map(num),pct(N.recall[i]),pct(N.iou[i])]),2)}
+ <p>${num(N.support[2])} 个真实前景体素中，${num(N.matrix[2][0])} 个被判为空闲，占 ${pct(N.matrix[2][0]/N.support[2])}。模型预测的前景中只有 ${pct(N.precision[2])} 命中，单独降低占用阈值可能进一步增加误报。</p>
+ <div class="callout"><b>合并背景后的结果</b>　以同一份硬标签把地面与障碍物合并，背景 IoU 为 ${pct(J.scores.full.legacy.iou[1])}，前景为 ${pct(J.scores.full.legacy.iou[2])}，均值为 ${pct(J.scores.full.legacy.miou)}。合并口径额外纳入只有粗背景标注的体素。</div>
+ <p class="note">四类均值只平均障碍物、前景和地面。空闲类别没有计入均值。车辆和行人等前景包含静止目标。地面按占用处理。</p>`)
+}
+function engineeringPage(){
+ const p=S2.params,q=J.params;
+ const timing=[];
+ for(const [name,m] of [['Stage 2',S2],['联合模型',J]]){
+  for(const [scope,t] of [['网络',m.profile.network],['端到端',m.profile.end_to_end]]){
+   timing.push([name,scope,fix(t.p50_ms),fix(t.p95_ms),fix(t.fps),fix(t.peak_mib,1)])
+  }
+ }
+ return sheet('cost','04　/　Parameters and runtime',`
+ <h2>模型规模、阈值与推理延迟</h2>
+ <p class="intro">几何模型与联合模型共用三平面结构。增加条件分类器后仅多出 ${q.total-p.total} 个参数。联合模型的端到端 P50 较低，P95 却比 Stage 2 多 ${fix(J.profile.end_to_end.p95_ms-S2.profile.end_to_end.p95_ms)} ms。</p>
+ ${table(['模型','点编码','三平面主干','查询','输出头','高度头','参数合计','推理参与'],[S2,J].map((m,i)=>[i?'联合模型':'几何模型',...['points','backbone','query','head','height'].map(k=>num(m.params.blocks[k])),num(m.params.total),num(m.params.active)]))}
+ <p class="note">参数按检查点重建的网络统计。两个高度头只在训练时计算。三平面主干占几何模型参数的 ${pct(p.blocks.backbone/p.total)}，比例不代表运算时间占比。</p>
+ <h3>开发集阈值敏感性 <small>　401 帧，横轴为占用概率阈值 g</small></h3>
+ ${traceKey}<div class="chart widechart">${lineplot([S1.dev.slice(34,65),S2.dev.slice(34,65)],{left:35,right:65,ticks:[35,40,45,50,55,60,65],max:.25,step:5,height:166,desc:'开发集的阈值和占用 IoU'})}</div>
+ <p>在开发集按 0.01 步长扫描 0.01 至 0.99。图中放大主要变化区间，圆点为各自峰值。Stage 1 的最佳阈值为 ${fix(S1.g)}，IoU 为 ${pct(Math.max(...S1.dev))}。Stage 2 的最佳阈值为 ${fix(S2.g)}，IoU 为 ${pct(Math.max(...S2.dev))}。</p>
+ <p class="note">阈值从 0.50 调至 0.55 时，Stage 2 的开发集 IoU 从 ${pct(S2.dev[49])} 降至 ${pct(S2.dev[54])}。验证集沿用冻结阈值。联合模型的诊断阈值为 ${fix(J.g)}，语义主结果使用四类 argmax。</p>
+ <h3>单卡推理实测</h3>
+ ${table(['模型','计时范围','P50 (ms)','P95 (ms)','FPS','峰值显存 (MiB)'],timing,1)}
+ <p>网络计时包含编码、分块查询和概率计算。端到端另含原始 PCD 读取与对齐、范围裁切、传输、硬标签解码和 CPU 回传，未包含写盘和本报告的三维渲染。FPS 取平均耗时的倒数。</p>
+ <div class="callout">NVIDIA RTX 4080 Laptop 12 GB，Windows，PyTorch 2.14.0+cu130。batch 1、AMP FP16，预热 20 帧，同步计时 100 次。显存为 PyTorch 峰值分配量。两次测速独立完成，不能由延迟差反推语义头的开销。</div>`)
+}
+// END PERF
+
+function protocolPage(){
+ return sheet('method','05　/　Experimental protocol',`
+ <h2>数据、训练与评测口径</h2>
+ <p>这是将 4D-ROLLS 的两阶段训练方法迁移到 nuScenes 的独立实现。训练 690 个场景、27,729 帧，开发 10 个场景、401 帧。保留官方验证集的 150 个场景、6,019 帧。未使用测试集。</p>
+ <h3>输入与参考标签</h3>
+ <p>五部雷达各取一个关键帧，按外参和自车位姿变换到 LiDAR 关键帧时刻的车辆坐标。X 向前、Y 向左、Z 向上。范围为 X ∈ [0, 51.2)、Y ∈ [−25.6, 25.6)、Z ∈ [−3, 3) m。体素边长为 0.4 m，网格为 128 × 128 × 15。</p>
+ <p>用 lidarseg 排除噪声与自车点。单帧 LiDAR 回波格记占用，沿有效射线从 0.5 m 起每 0.2 m 采样，回波前的观测空间记空闲，回波优先。其他位置保留未知。点云距离与深度按预测射线上首个占用点重建。</p>
+ <div class="callout caution">按帧检查了 ${num(R.radar.files)} 次雷达文件引用，原始 ${num(R.radar.finite)} 个点的 z 坐标均为零。对齐后的高度来自标定和位姿。本实验无法检验独立测高信息的增益，结果也不能与原论文 MSC 数值或稠密 16 类基准直接排名。</div>
+ <h3>训练与权重选择</h3>
+ ${table(['阶段','有效批量','初始学习率','成功更新','选中步数','训练峰值 MiB'],['stage1','stage2','probe','joint_dev','binary','direct_dev','conditional_dev'].map(k=>{const m=M[k];return [sNames[k],m.batch,m.lr,num(m.steps),num(m.step),fix(m.peak,1)]}))}
+ <p class="note">AdamW，权重衰减 0.01，种子 230。每帧 8,192 对查询，回波前后偏移 0.1 m，两级高度损失各权重 0.1。独立 LiDAR 教师只见训练集，训练 12,132 步后冻结。Stage 2 加入权重为 1 的软标签损失，10 次混合精度溢出均以相同样本重试。额外训练步数和蒸馏共同改变了结果。</p>
+ <p>开发集用于选权重和阈值。按开发集负对数似然选几何权重，语义模型再比较该权重与末轮的占用类 mIoU。剔除曾在 mini 联调中出现的 4 个验证场景后，余下 5,857 帧的 Stage 2 IoU 为 ${pct(S2.outside.threshold.iou[1])}，联合语义 mIoU 为 ${pct(J.outside.native.miou)}。</p>
+ <h3>结果校验与来源</h3>
+ <p class="note">各划分先累加混淆矩阵，再求比值。以场景为单位配对抽样 10,000 次，报告增量的 2.5% 和 97.5% 分位数，未覆盖不同训练种子的波动。原始雷达重跑两阶段，150 个场景计数均一致。另复查 ${num(R.deploy.files)} 个语义导出文件，差异 0 个。</p>
+ <p class="note"><a href="https://arxiv.org/pdf/2505.13905v1#page=5">Liu 等，4D-ROLLS，图 3、4</a>　·　<a href="https://www.nuscenes.org/nuscenes">nuScenes 数据集</a>　·　<a href="https://github.com/nutonomy/nuscenes-devkit/blob/master/python-sdk/nuscenes/utils/splits.py">官方场景划分</a>　·　<a href="https://www.nuscenes.org/tutorials/nuscenes_lidarseg_panoptic_tutorial.html">lidarseg</a></p>
+ <div class="id">Validation SHA-256　${R.val}</div>`)
+}
+function viewpointPage(){
+ return sheet('views','06　/　Viewpoint study',`
+ <h2>同一预测的三个观察角度</h2>
+ <p>以雨天工业区 scene-0632 第 21 帧为例。每个像素沿虚拟相机射线穿过真实体素网格，显示第一个占用格的表面。三种视角对应同一次推理，均保留原始网格，不做平滑或补洞。</p>
+ <div class="plate views"> <span></span><b>前向透视</b><b>斜上方透视</b><b>正交俯视</b>
+ ${[['s1','Stage 1'],['s2','Stage 2'],['gt','可见真值'],['err','S2 误差'],['joint','联合语义']].map(([k,label])=>`<b>${label}</b>${['front','side','top'].map(v=>still(4,4,k,'',v,'all',680)).join('')}`).join('')}
+ </div>
+ ${geomKey}<div class="legend">${semKey}</div>
+ <p>前视图便于看近处表面能否连续，斜视图能分辨高处悬空与侧面结构，俯视图适合对照平面位置。俯视投影中，同一列上方的占用会挡住下方体素。</p>
+ <p class="note">几何预测与可见真值以体素中心高度着色，紫红对应高处。误差仅在有观测的区域显示。联合语义采用独立分类色，空闲隐藏。三维画面的遮挡关系不影响指标，评分覆盖全部有效体素。</p>`)
+}
+function cover(){
+ return sheet('cover','4D-ROLLS　 /　 REPRODUCTION STUDY　 /　 2026.12',`
+ <h1>雷达三维占用重建</h1>
+ <p class="intro">nuScenes 全验证集性能分析　 ·　150 个场景　 /　6,019 帧</p>
+ <div class="imagepair">
+ ${still(0,4,'photo','前视图　/　场景参照，未输入模型')}
+ ${still(0,4,'radar','雷达输入　/　五个通道，共 84 个有效点')}
+ ${still(0,4,'s1','Stage 1　/　成对射线查询与两级高度监督','front','all',1000)}
+ ${still(0,4,'s2','Stage 2　/　加入冻结 LiDAR 教师的软监督','front','all',1000)}
+ </div>
+ <div class="legend">${heightKey}<span>scene-0106　·　第 21 帧　·　施工路段</span></div>
+ ${headlineStats}
+ <h3>主要发现</h3>
+ <p>两阶段训练将可观测体素的占用 IoU 从 ${pct(A.iou[1])} 提至 ${pct(B.iou[1])}。150 个场景全部提升，远场召回率却从 28.68% 降至 23.84%。联合微调得到的语义模型仍难以识别前景。</p>
+ <div class="callout"><b>如何读图</b>　完整渲染保留了模型在未知空间的预测。这些位置没有单帧真值，占 Stage 2 预测占用的 ${pct(unknownShare)}。请结合第 3 页的观测范围与案例中的误差图解读。</div>
+ <p class="note">第 2–6 页分析几何、观测覆盖、语义、参数与实验协议。第 7 页展示多视角投影。第 8–15 页展示 8 个场景的第 17、21、25 帧。配套 HTML 内含第 17–25 帧，可逐帧播放。所有帧均独立推理。</p>`,'printpage cover')
+}
+function casePage(c,i){
+ const indices=[0,4,8], frames=indices.map(j=>c.frames[j]);
+ const layers=[['photo','前视参照'],['radar','雷达点'],['s1','Stage 1'],['s2','Stage 2'],['err','S2 误差'],['joint','联合语义']];
+ return sheet('case'+i,`SEQUENCE　${String(i+1).padStart(2,'0')} / 08　　${c.scene}`,`
+ <h2>${c.label}<small>　　${c.description}</small></h2>
+ <p class="casetext">全场景 40 帧　/　IoU　${pct(c.iou[0])} → <b>${pct(c.iou[1])}</b>　　CD　${fix(c.depth[0].cd,3)} → ${fix(c.depth[1].cd,3)} m　　联合语义 SC　${pct(c.iou[2])}</p>
+ <div class="plate"><span></span>${frames.map(f=>`<b>第 ${f.n} 帧　·　+${fix(f.t)} s</b>`).join('')}
+ ${layers.map(([k,label])=>`<b>${label}</b>${indices.map(j=>still(i,j,k,'','front','all',610)).join('')}`).join('')}
+ <b>IoU</b>${frames.map(f=>`<span>${pct(iou(f.stats[0]))} → ${pct(iou(f.stats[1]))}</span>`).join('')}
+ <b>CD (m)</b>${frames.map(f=>`<span>${fix(f.geo[0].cd,3)} → ${fix(f.geo[1].cd,3)}</span>`).join('')}</div>
+ ${geomKey}<div class="legend">${semKey}<span>箭头表示 Stage 1 → Stage 2</span></div>
+ <p class="casecomment">${interpretations[c.scene]}</p>
+ <p class="note">时间相对第 17 帧，图像按样本编号匹配。相机早于参考时刻 ${fix(Math.min(...frames.map(f=>-f.camera_ms)),1)} 至 ${fix(Math.max(...frames.map(f=>-f.camera_ms)),1)} ms。前视图与体素图使用不同的投影。</p>`,'printpage case')
+}
+function paintStill(cv){
+ const [s,j,k,angle,scope,w]=cv.dataset.still.split(':'),f=R.scenes[+s].frames[+j];
+ if(k==='radar')radarPlot(cv,f,+w);else render(cv,f,k,views[angle],scope,+w);
+ cv.dataset.painted='true'
+}
+function installPrint(){
+ if(document.getElementById('cover'))return;
+ byId('report').insertAdjacentHTML('afterbegin',cover());
+ byId('report').insertAdjacentHTML('beforeend',R.scenes.map(casePage).join(''));
+ const sheets=Array.from(document.querySelectorAll('.sheet:not(#gallery)'));
+ sheets.forEach((s,i)=>s.querySelector('.reportfoot b').textContent=String(i+1).padStart(2,'0')+'　/　'+sheets.length);
+ for(const cv of document.querySelectorAll('canvas[data-still]'))if(!cv.dataset.painted)paintStill(cv)
+}
+async function printReady(){
+ installPrint();await document.fonts.ready;
+ await Promise.all(Array.from(document.querySelectorAll('.sheet:not(#gallery) img')).map(im=>im.decode()));
+ return Array.from(document.querySelectorAll('.sheet:not(#gallery)')).map(s=>[s.id,Math.round(s.querySelector('.reportfoot').getBoundingClientRect().top-s.querySelector('.sheetbody').getBoundingClientRect().bottom)])
+}
+const printMode=location.hash==='#print';
+const common=geometryPage()+visibilityPage()+semanticPage()+engineeringPage()+protocolPage()+viewpointPage();
+if(!printMode){
+ document.body.insertAdjacentHTML('afterbegin','<nav><div><span class="brand">4D-ROLLS<i>　 /　 nuScenes</i></span><a href="#viewer">逐帧</a><a href="#geometry">几何</a><a href="#visibility">覆盖</a><a href="#semantic">语义</a><a href="#cost">性能</a><a href="#method">方法</a></div></nav>');
+ byId('report').innerHTML=interactive()+common;initViewer();
+ const io=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){paintStill(e.target);io.unobserve(e.target)}},{rootMargin:'480px'});
+ for(const c of document.querySelectorAll('canvas[data-still]'))io.observe(c);
+ window.addEventListener('beforeprint',()=>{stop();installPrint()})
+}else{byId('report').innerHTML=common;installPrint()}
+</script>
+</body></html>

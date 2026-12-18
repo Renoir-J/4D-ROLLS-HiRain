@@ -8,6 +8,12 @@
 !tools/
 !tools/**/*.py
 !tools/acceptance.html
+!tools/voxel_report.html
+!output/
+!output/4D-ROLLS-nuScenes.html
+!output/voxel-comparison.png
+!output/pdf/
+!output/pdf/4D-ROLLS-nuScenes.pdf
 !configs/
 !configs/base.json
 !configs/debug.json

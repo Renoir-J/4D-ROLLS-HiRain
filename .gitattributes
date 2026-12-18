@@ -1,1 +1,4 @@
 * text=auto eol=lf
+output/*.html binary
+*.pdf binary
+*.png binary
