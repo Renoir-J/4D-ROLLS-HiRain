@@ -28,3 +28,4 @@
 !/Dockerfile
 !/.dockerignore
 !/requirements.txt
+!/requirements-multiframe.txt

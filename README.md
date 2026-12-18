@@ -37,6 +37,10 @@ python -m unittest discover -s tests -v
 
 For a data-free smoke test, run `python -m tools.synthetic`, then `python -m tools.prepare --manifest local/sim/frames.jsonl --out runs/sim` and `python -m tools.connectivity runs/sim`.
 
+## Optional multi-sweep ground truth
+
+[Generate and audit multi-sweep LiDAR targets](docs/multiframe.md) with official nuScenes box interpolation, object-local aggregation, optional motion filtering and per-scan ray evidence. The published results use the original single-scan protocol.
+
 ## Reproduce the full run
 
 Use [nuScenes](https://www.nuscenes.org/nuscenes) and [lidarseg](https://www.nuscenes.org/tutorials/nuscenes_lidarseg_panoptic_tutorial.html) under their dataset terms. The downloader verifies the metadata and ten keyframe archives. Keep the archives for the optional camera views.

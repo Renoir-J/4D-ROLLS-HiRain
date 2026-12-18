@@ -84,7 +84,7 @@ def verify(path, size, etag):
     print("Verified", path.name, actual, flush=True)
 
 
-def extract(path, root, version, stop_at_sweeps=False):
+def extract(path, root, version, stop_at_sweeps=False, lidar_sweeps=False):
     count = 0
     with tarfile.open(path, "r|gz") as tar:
         for member in tar:
@@ -93,7 +93,8 @@ def extract(path, root, version, stop_at_sweeps=False):
                 break
             if not member.isfile() or rel.is_absolute() or ".." in rel.parts or "\\" in member.name or ":" in member.name:
                 continue
-            if not ((rel.parts[0] == version and rel.suffix == ".json") or
+            if not ((lidar_sweeps and len(rel.parts) == 3 and rel.parts[:2] == ("sweeps", "LIDAR_TOP")
+                     and rel.name.endswith(".pcd.bin")) or (rel.parts[0] == version and rel.suffix == ".json") or
                     (len(rel.parts) == 3 and rel.parts[0] == "samples" and
                      rel.parts[1].startswith(("RADAR_", "LIDAR_TOP")) and rel.suffix in (".bin", ".pcd"))):
                 continue
@@ -115,6 +116,7 @@ if __name__ == "__main__":
     p.add_argument("--cache", type=Path, default=Path("local/downloads"))
     p.add_argument("--root", type=Path, default=Path("local/nuscenes"))
     p.add_argument("--mini", action="store_true", help="Verify the www.nuscenes.org/data/v1.0-mini.tgz archive")
+    p.add_argument("--lidar-sweeps", action="store_true", help="Also extract LIDAR_TOP sweeps")
     p.add_argument("--parts", type=int, nargs="+", default=list(range(1, 11)))
     p.add_argument("--workers", type=int, default=6)
     a = p.parse_args()
@@ -122,14 +124,17 @@ if __name__ == "__main__":
     if a.mini:
         src = a.cache / "v1.0-mini.tgz"
         verify(src, 4167696325, "0e429041111a03d43ec0419e1eb02d5f-497")
-        extract(src, a.root, "v1.0-mini")
+        extract(src, a.root, "v1.0-mini", lidar_sweeps=a.lidar_sweeps)
     else:
         objects = listing()
-        for name in ["v1.0-trainval_meta.tgz"] + [f"v1.0-trainval{i:02d}_keyframes.tgz" for i in a.parts]:
+        names = ["v1.0-trainval_meta.tgz"] + [f"v1.0-trainval{i:02d}_keyframes.tgz" for i in a.parts]
+        if a.lidar_sweeps:
+            names.extend(f"v1.0-trainval{i:02d}_sweeps.tgz" for i in a.parts)
+        for name in names:
             src = a.cache / name
             marker = a.root / (name + ".verified")
             if marker.exists() and marker.read_text() == objects[name][1]:
                 continue
             download(src, *objects[name], a.workers)
-            extract(src, a.root, "v1.0-trainval")
+            extract(src, a.root, "v1.0-trainval", lidar_sweeps=a.lidar_sweeps)
             marker.write_text(objects[name][1])
