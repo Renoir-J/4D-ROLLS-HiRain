@@ -1,30 +1,41 @@
-# 4D-ROLLS 单卡复现
+# 4D-ROLLS on nuScenes
 
-主实验在 **nuScenes** 上从头训练两阶段几何网络。独立的四类扩展输出 Free、Obstacle、Foreground、Ground。公司输入适配留在单独的加载器，主实验无需公司数据。推理只需雷达 XYZ 和坐标转换所需的标定与位姿。
+An independent PyTorch implementation of [4D-ROLLS](https://arxiv.org/pdf/2505.13905v1) for single-frame radar occupancy. Stage 1 learns from LiDAR rays and two height losses. Stage 2 adds a frozen LiDAR teacher trained on the training split. An optional semantic head predicts free space, obstacles, foreground objects and ground.
 
-这是基于[论文 v1](https://arxiv.org/pdf/2505.13905v1)的独立实现。主评测使用单帧 LiDAR 可观测空间，分开记录体素占用与射线几何误差。MSC 表 I 和 OpenOccupancy 的稠密 16 类基准各有独立协议，不能直接横向比较。
+Inference uses aligned XYZ points from five radar keyframes. LiDAR and lidarseg provide supervision and evaluation targets. Cameras are used only for visual reference in the analysis report.
 
-## 快速检查
+## Validation results
 
-使用 Python 3.11 和带 CUDA 的 PyTorch。开发环境为 Windows、d2l、PyTorch 2.14.0+cu130 和 RTX 4080 Laptop 12 GB。全部命令在仓库根目录运行。已有依赖可直接复用，缺包时先按本机驱动安装兼容的 PyTorch，再安装 requirements.txt。
+The full run uses 690 training scenes, 10 development scenes and all 150 official validation scenes (6,019 frames). Thresholds and checkpoints are selected on the development split.
 
-~~~powershell
-conda activate d2l
+| Model | Occupied IoU | Occupied-class mIoU | Chamfer distance |
+| --- | ---: | ---: | ---: |
+| Stage 1 | 14.61% | — | 0.9092 m |
+| Stage 2 | 20.12% | — | 0.8048 m |
+| Joint fine-tuning | 27.46% | 17.85% | — |
+| Direct four-class baseline | 27.62% | 18.35% | — |
+| Conditional baseline | 27.74% | 17.87% | — |
+
+Geometry uses a calibrated occupancy threshold. Semantic models use the four-class argmax and merge the three occupied classes for binary IoU. Only observed voxels count. The grid covers 51.2 × 51.2 × 6 m at 0.4 m resolution. Raw nuScenes radar points have zero elevation coordinates. The [evaluation protocol](docs/protocol.md) differs from MSC and dense OpenOccupancy.
+
+## Setup
+
+Run from the repository root. The reference system used Python 3.11, PyTorch 2.14 with CUDA 13.0 and an RTX 4080 Laptop GPU (12 GB). Install a CUDA build of PyTorch compatible with your driver first.
+
+```powershell
+python -m pip install -r requirements.txt
 $env:PYTHONUTF8 = "1"
 $env:OMP_NUM_THREADS = "1"
 python -m unittest discover -s tests -v
-python -m tools.synthetic
-python -m tools.prepare --manifest local/sim/frames.jsonl --out runs/sim
-python -m tools.connectivity runs/sim
-~~~
+```
 
-测试在临时目录训练微型模型，检查断点恢复、教师冻结、标签映射、掩码、软监督、连续插值和部署导出。合成样本只用于软件检查。
+For a data-free smoke test, run `python -m tools.synthetic`, then `python -m tools.prepare --manifest local/sim/frames.jsonl --out runs/sim` and `python -m tools.connectivity runs/sim`.
 
-## nuScenes 全量流程
+## Reproduce the full run
 
-使用已获准使用的 [nuScenes 数据](https://www.nuscenes.org/nuscenes)和 [lidarseg](https://www.nuscenes.org/tutorials/nuscenes_lidarseg_panoptic_tutorial.html)。只需要单帧关键帧和元数据。下载脚本从官方 S3 读取元数据与十个 keyframes 包，按字节段续传并检查 ETag。解包保留 metadata、RADAR 和 LIDAR_TOP。所有本地目录都在 Git 跟踪范围外。
+Use [nuScenes](https://www.nuscenes.org/nuscenes) and [lidarseg](https://www.nuscenes.org/tutorials/nuscenes_lidarseg_panoptic_tutorial.html) under their dataset terms. The downloader verifies the metadata and ten keyframe archives. Keep the archives for the optional camera views.
 
-~~~powershell
+```powershell
 New-Item -ItemType Directory -Force local/downloads
 curl.exe -fSL https://raw.githubusercontent.com/nutonomy/nuscenes-devkit/master/python-sdk/nuscenes/utils/splits.py -o local/downloads/splits.py
 curl.exe -fSL -C - https://motional-nuscenes.s3.amazonaws.com/public/nuscenes-lidarseg-v1.0/nuScenes-lidarseg-all-v1.0.tar.bz2 -o local/downloads/lidarseg-all.tar.bz2
@@ -33,15 +44,18 @@ python -m tools.protocol
 python -m tools.prepare --out local/seg --seg-archive local/downloads/lidarseg-all.tar.bz2
 python -m tools.ingest
 python -m tools.reproduce
-~~~
+```
 
-已按官方目录准备数据时，可用 `python -m tools.prepare --out runs/trainval --segroot local/seg --workers 4` 替代 ingest。无需调用下载脚本。按需给 protocol、prepare 与 reproduce 传相同的 --root。缺少点级语义时省略 --segroot，使用下方几何命令。split 文件仅通过 AST 读取字面量，执行时保存 SHA-256。
+- **Existing data.** Place metadata and samples in `local/nuscenes`. Skip the downloader and replace ingestion with `python -m tools.prepare --out runs/trainval --segroot local/seg --workers 4`.
+- **Resume.** Repeat the interrupted command with the same settings. Use a fresh output directory when changing the split or configuration. Check `progress.json` and `logs/` inside the run directory.
+- **Geometry only.** Without lidarseg, omit `--segroot` during preparation. Skip `tools.connectivity`, which tests all four classes, and stop after G4.
 
-元数据完成后即可运行 protocol。下载分包期间可以分别启动 `python -m tools.ingest --wait` 和 `python -m tools.reproduce --wait`。前者按已验证分包处理，后者只在完整 G1 成功后开始。进度见 ingest.json、progress.json 和 logs。中断后用同样的参数重跑，复用已完成的下载段、已检查的缓存和训练断点。在新目录开展改变配置或划分的实验。
+<details>
+<summary>Run the mini split</summary>
 
-## mini 开发流程
+Use the same split definition file as above. Mini reserves one of eight training scenes for development and keeps both validation scenes. It is a separate diagnostic run.
 
-~~~powershell
+```powershell
 curl.exe -fSL -C - https://www.nuscenes.org/data/v1.0-mini.tgz -o local/downloads/v1.0-mini.tgz
 curl.exe -fSL -C - https://motional-nuscenes.s3.amazonaws.com/public/nuscenes-lidarseg-v1.0/nuScenes-lidarseg-mini-v1.0.tar.bz2 -o local/downloads/lidarseg-mini.tar.bz2
 python -m tools.download --mini --root local/mini
@@ -49,20 +63,29 @@ python -m tools.protocol --root local/mini --version v1.0-mini --out runs/mini
 python -m tools.prepare --out local/seg --seg-archive local/downloads/lidarseg-mini.tar.bz2 --version v1.0-mini
 python -m tools.prepare --protocol runs/mini --root local/mini --segroot local/seg --out runs/mini
 python -m tools.reproduce --out runs/mini --root local/mini --supervised-batch 4
-~~~
+```
 
-mini 的 8 个官方训练场景中，按场景名排序的最后一个作开发集，保留全部 2 个验证场景。trainval 的 700 个官方训练场景按同样规则留 10 个开发场景，保留全部 150 个验证场景。mini 只提供小样本诊断，不能当作全量评测。两套实验分别初始化并训练。
+</details>
 
-## 分阶段操作
+<details>
+<summary>Run individual stages</summary>
 
-~~~powershell
+Run the geometry stages after data preparation.
+
+```powershell
 python -m tools.regress runs/trainval
 python -m tools.radar_audit
+python -m tools.pack runs/trainval
 python -m tools.connectivity runs/trainval
 python -m tools.fit runs/trainval --stages stage1 teacher stage2
 python -m rolls.eval.validate runs/trainval stage1 stage2 --raw-root local/nuscenes --bench
 python -m tools.verify_geometry runs/trainval --raw-root local/nuscenes
 python -m tools.accept runs/trainval --gate G4
+```
+
+The probe freezes the backbone. Joint training then updates the full model. The binary, direct and conditional controls start from scratch with matched training budgets.
+
+```powershell
 python -m tools.fit runs/trainval --stages probe joint binary direct conditional --supervised-batch 16
 python -m tools.semantics runs/trainval joint direct conditional
 python -m rolls.eval.validate runs/trainval probe joint binary direct conditional direct_dev conditional_dev --raw-root local/nuscenes
@@ -70,28 +93,23 @@ python -m rolls.eval.validate runs/trainval joint_dev --raw-root local/nuscenes 
 python -m tools.verify_export runs/trainval joint_dev --raw-root local/nuscenes
 python -m tools.bundle runs/trainval
 python -m tools.accept runs/trainval
-~~~
+```
 
-- Stage 1 用前后成对连续查询和两级高度学习几何。教师独立使用训练集 LiDAR。Stage 2 从 Stage 1 开始，加入冻结教师的软标签。
-- probe 仅更新条件语义头，joint 再联合微调。binary、direct、conditional 从头训练，三者的预算、输入、采样与划分相同。
-- best.pt 保存开发集最小负对数似然对应权重，教师仅按训练损失保存。last.pt 同时保存优化器、AMP、采样状态和随机数。对四类模型另外比较开发集占用三类 mIoU，保留原模型和带 _dev 后缀的选择结果。冻结阈值后才在验证集统计。
-- 没有教师时可单跑 stage1。只有现成二值标签时使用 `python -m rolls.engine.train RUN binary`。只有合并背景监督时不可将两种背景子类作为独立识别结论。
+</details>
 
-## 独立部署
+## Radar-only inference
 
-`python -m tools.bundle runs/trainval` 将两个推理权重、纯推理模块和校验清单打包到实验目录。可在不含训练代码和教师网络的独立目录中使用。
+Provide an `N × 3` NumPy array in meters in the reference vehicle frame. X points forward, Y left and Z up. Alternatively, save one calibrated [example record](manifests/example.jsonl) as a `.json` file and update its sensor paths.
 
-~~~powershell
+```powershell
 python -m rolls.infer runs/trainval/stage2/radar.pt local/example.npy --out local/geometry
 python -m rolls.infer runs/trainval/joint_dev/radar.pt local/example.npy --out local/semantic
-~~~
+```
 
-example.npy 为对齐到参考车辆坐标的 N×3 浮点 XYZ。也可传包含雷达路径、时间戳与外参的单帧 JSON 记录。导出 XYZ 顺序的 uint8 数组。native 为四类 argmax，legacy 将地面并入背景，binary 合并所有占用类，geometry 独立对几何概率阈值化。推理包不含优化器、教师、LiDAR 或 GT。
+Outputs are `uint8` arrays in XYZ order. `native` stores four classes, `legacy` merges ground with obstacles, `binary` marks all occupied classes and `geometry` thresholds occupancy independently. The deployment ZIP contains the inference code, two checkpoints and a checksum manifest.
 
-## 验收与边界
+## Outputs
 
-本机每个实验的 reports 目录包含 G0–G6 的 Markdown 与机器可读 JSON、20 组叠图和逐场景错误样例链接。打开 reports/index.html 可离线切换距离窗口和场景，页面引用相邻模型目录的错误图。逐步损失、采样数与资源写到每个模型的 steps.jsonl。逐帧指标与各窗口混淆矩阵见 frames.json 和 evaluation.json。权重、数据、原始计划、定制路径与本机验收材料均不上传。
+Under `runs/trainval/`, open `reports/index.html` for the dashboard and `reports/G0.md` through `reports/G6.md` for stage checks. Each model directory holds training logs, checkpoints and per-frame or aggregate metrics as applicable. Data, weights and generated reports stay local.
 
-[评测定义与实现差异](docs/protocol.md) · [自定义输入](docs/adapter.md) · [清单示例](manifests/example.jsonl)
-
-可选容器使用已有 CUDA PyTorch 基础镜像，通过 `docker build --build-arg BASE_IMAGE=your-pytorch-image -t rolls .` 构建。将本地数据与输出挂载为 /work/local 和 /work/runs，使用 --gpus all。G0 通过环境变量 ROLLS_IMAGE_DIGEST 记录部署镜像摘要。当前开发与训练在本地 d2l 进行。
+For custom data, see the [adapter guide](docs/adapter.md). For Docker, build with `docker build --build-arg BASE_IMAGE=your-pytorch-image -t rolls .` and mount data and outputs at `/work/local` and `/work/runs` with `--gpus all`.

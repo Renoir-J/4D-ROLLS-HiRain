@@ -40,18 +40,24 @@ def bundle(root):
             z.write(p, name)
         z.writestr("manifest.json", json.dumps(manifest, indent=2))
         z.writestr("requirements.txt", "torch>=2.3\nnumpy>=1.23\n")
-        z.writestr("README.md", f"""# 4D-ROLLS · nuScenes {version} 雷达推理
+        z.writestr("README.md", f"""# 4D-ROLLS radar inference on nuScenes {version}
 
-使用 Python 3.11、PyTorch 和 NumPy。在解压目录运行，使用本机 CUDA 或追加 --device cpu。只加载本地可信权重。包内无数据或教师网络。
+Run these commands in the extracted folder with Python 3.11, PyTorch and NumPy.
+CUDA is the default. Append `--device cpu` for CPU inference. Load only trusted checkpoints.
 
 ~~~powershell
 python -m rolls.infer geometry.pt aligned.npy --out output/geometry
 python -m rolls.infer four_classes.pt aligned.npy --out output/semantic
 ~~~
 
-输入为 N×3、以米为单位的 XYZ。车辆原点，X 朝前，Y 朝左，Z 朝上。每帧合并五路雷达并按时间和外参对齐。nuScenes 原始雷达不含独立测高信息。部署到不同传感器前须重新核对输入分布和标定。
+`aligned.npy` contains N × 3 radar points in meters, with X forward, Y left and Z up.
+Align the five radar scans to the same vehicle pose using timestamps and extrinsics.
+Raw nuScenes radar points lack independent elevation measurements.
 
-输出为 128×128×15 的 uint8 数组，XYZ 轴序，网格下界 (0,−25.6,−3) m，体素边长 0.4 m。四类 native 为 0 空闲、1 障碍物、2 前景、3 地面。legacy 合并 3 到 1，binary 将所有非空合并到 1，geometry 单独阈值化几何概率。模型阈值、来源与校验值见 manifest.json。研究用途，未验证实际驾驶部署。
+Each output is a 128 × 128 × 15 uint8 grid in XYZ order with 0.4 m voxels starting at (0, -25.6, -3) m.
+`native` uses 0 for free, 1 for obstacle, 2 for foreground and 3 for ground.
+`legacy` maps 3 to 1. `binary` merges occupied classes. `geometry` applies a separate occupancy threshold.
+See `manifest.json` for thresholds and checksums. Research use only.
 """)
     dest.with_suffix(".tmp").replace(dest)
     with ZipFile(dest) as z:
