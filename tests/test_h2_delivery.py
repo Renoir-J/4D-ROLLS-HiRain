@@ -109,6 +109,24 @@ class Delivery(unittest.TestCase):
         with self.assertRaises(ValueError):
             receipt_check(self.home,self.target)
 
+    @patch('tools.h2_transfer.time.sleep')
+    @patch('tools.h2_transfer.urlopen')
+    def test_drive_rate_limit(self, urlopen, sleep):
+        from io import BytesIO
+        from urllib.error import HTTPError
+        from tools.h2_transfer import Drive
+        d = Drive.__new__(Drive)
+        d.token = lambda: 'test'
+        def forbidden(reason):
+            body = '{"error":{"errors":[{"reason":"%s"}]}}' % reason
+            return HTTPError('test', 403, 'Forbidden', {}, BytesIO(body.encode()))
+        urlopen.side_effect = [forbidden('userRateLimitExceeded'), BytesIO(b'{"ok": true}'),
+                               forbidden('insufficientFilePermissions')]
+        self.assertEqual(d.api(''), {'ok':True})
+        with self.assertRaisesRegex(RuntimeError, '403'):
+            d.api('')
+        sleep.assert_called_once_with(1)
+
     def test_cache_order_and_tamper(self):
         with self.assertRaises(ValueError):
             bundle.cache_scene(self.cache,self.info,self.tokens[::-1])

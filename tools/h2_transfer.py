@@ -76,7 +76,7 @@ class Drive:
 
     def api(self, suffix, **params):
         url = 'https://www.googleapis.com/drive/v3/files'+suffix+'?'+urlencode(params)
-        for attempt in range(5):
+        for attempt in range(8):
             req = Request(url, headers={'Authorization':'Bearer '+self.token()})
             try:
                 with urlopen(req, timeout=60) as response:
@@ -84,6 +84,15 @@ class Drive:
             except HTTPError as err:
                 if err.code == 401:
                     self.refresh()
+                elif err.code == 403:
+                    try:
+                        details = json.load(err)['error']['errors']
+                        reasons = {item['reason'] for item in details}
+                    except (ValueError, KeyError, TypeError):
+                        reasons = set()
+                    if not reasons or not reasons <= {'rateLimitExceeded', 'userRateLimitExceeded'}:
+                        raise RuntimeError('Drive HTTP 403 without a retryable rate limit') from None
+                    print('Drive metadata rate limit, retry', attempt+1, flush=True)
                 elif err.code not in (429, 500, 502, 503, 504):
                     raise RuntimeError('Drive HTTP '+str(err.code)) from None
             except (URLError, TimeoutError):
