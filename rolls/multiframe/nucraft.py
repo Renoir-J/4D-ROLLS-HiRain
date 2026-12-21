@@ -117,10 +117,19 @@ def coarse(labels,bits,mask):
     return gt,np.bitwise_or.reduce([bits[c] for c in children]),los
 
 
+def valid_origins(labels,rows):
+    cells=np.floor(rows[:,:3]).astype(int)
+    if not ((cells>=0)&(cells<labels.shape)).all():
+        raise ValueError('Sensor outside padded volume')
+    return labels[tuple(cells.T)]==0
+
+
 def generate(ijk, ids, transforms, path, radar_fov=120):
     labels,bits = project(ijk,ids,transforms[0])
     rows = sensor_rows(transforms,radar_fov)
+    valid = valid_origins(labels,rows)
     mask = visibility(labels,rows,path,first=PAD)
+    # A ray starting in a labelled solid has no interpretable first hit.
+    mask &= np.uint8(sum(1<<i for i,ok in enumerate(valid) if ok))
     fine = labels[PAD:],bits[PAD:],mask[PAD:]
-    return fine,coarse(*fine)
-
+    return valid,(fine,coarse(*fine))

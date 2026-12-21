@@ -19,6 +19,9 @@ def check(folder, r):
         if (data['sample'].item()!=r['sample'] or data['lidar'].item()!=r['lidar']
                 or data['channels'].tolist()!=list(CHANNELS)):
             raise ValueError('Metadata mismatch')
+        invalid=sum(1<<i for i,ok in enumerate(data['origin_valid']) if not ok)
+        if np.any(data['los02']&invalid) or data['origin_valid'].tolist()!=r['origin_valid']:
+            raise ValueError('Invalid origin contributed evidence')
         fine=tuple(data[k+'02'] for k in ['gt','semantic_bits','los'])
         rough=tuple(data[k+'04'] for k in ['gt','semantic_bits','los'])
         if (fine[0].shape!=(256,256,28) or rough[0].shape!=(128,128,14) or

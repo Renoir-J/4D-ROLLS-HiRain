@@ -43,6 +43,19 @@ class TestLOS(unittest.TestCase):
         with self.assertRaises(ValueError):
             visibility(g,[[-1,1,0,1,0,-1]],self.lib)
 
+    def test_occupied_origin_does_not_create_visibility(self):
+        from rolls.multiframe.nucraft import generate
+        transforms=np.stack([np.eye(4),np.eye(4)])
+        transforms[1,0,3]=1
+        valid,((g,bits,m),(_,_,coarse_mask))=generate(
+            np.array([[256,256,25]]),np.array([17]),transforms,self.lib)
+        self.assertEqual(valid.tolist(),[False,True])
+        self.assertEqual(g[0,128,9],3)
+        self.assertEqual(bits[0,128,9],1<<17)
+        self.assertFalse(np.any(m&1))
+        self.assertFalse(np.any(coarse_mask&1))
+        self.assertTrue(np.any(m&2))
+
     def test_grazing_first_hit(self):
         g=np.zeros((10,2,1),'u1')
         g[:,0]=1

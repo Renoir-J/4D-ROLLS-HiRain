@@ -92,7 +92,10 @@ def frame(a,row,src,digests,version):
     report_data=dict(scene=row['scene'],lidar=token,sample=row['id'],version=version,
                      native_grid_sha256=digest,raw_sha256=rawsha,alignment=audit,
                      source_points=len(ids),sensor_origins=cal[:,:3,3].tolist())
-    for tag,(gt,bits,mask) in zip(('02','04'),generate(ijk,ids,cal,a.lib,a.fov),strict=True):
+    valid,pair=generate(ijk,ids,cal,a.lib,a.fov)
+    data['origin_valid']=valid
+    report_data['origin_valid']=valid.tolist()
+    for tag,(gt,bits,mask) in zip(('02','04'),pair,strict=True):
         if np.any((mask!=0)&(gt==255)) or not np.isin(gt,[0,1,2,3,255]).all():
             raise ValueError('Label or visibility contract')
         data['gt'+tag]=gt

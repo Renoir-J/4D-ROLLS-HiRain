@@ -12,7 +12,7 @@
 
 ## 文件
 
-每个 scene 目录中的 NPZ 文件以 LiDAR token 命名。gt02 和 gt04 分别为 [256,256,28] 与 [128,128,14]，轴序 XYZ。semantic_bits02 和 semantic_bits04 为 uint32，位 k 表示该格包含原始类别 k。los02 和 los04 为 uint8，位 0 为 LiDAR，位 1–5 依次为前、左前、右前、左后、右后雷达。to_ego 保存六组变换矩阵，sensor_ts_us 为原始时间戳。
+每个 scene 目录中的 NPZ 文件以 LiDAR token 命名。gt02 和 gt04 分别为 [256,256,28] 与 [128,128,14]，轴序 XYZ。semantic_bits02 和 semantic_bits04 为 uint32，位 k 表示该格包含原始类别 k。los02 和 los04 为 uint8，位 0 为 LiDAR，位 1–5 依次为前、左前、右前、左后、右后雷达。origin_valid 是按同序排列的六个布尔值。若传感器原点恰好落在重建占用或未知格内，该传感器本帧标为无效，所有可见位为零。该处理不改变完整占用。to_ego 保存六组变换矩阵，sensor_ts_us 为原始时间戳。
 
 ```python
 import numpy as np
