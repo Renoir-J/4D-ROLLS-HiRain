@@ -9,7 +9,7 @@ from torch.nn.utils.rnn import pad_sequence
 
 from rolls.common import digest, file_hash, read_json
 from rolls.data.transforms import Grid, aligned, apply, rae
-from rolls.supervision.labels import BG, IGNORE, ground_votes, remap
+from rolls.supervision.labels import IGNORE, remap
 
 
 def pcd(path):
@@ -90,40 +90,17 @@ def radar_only(root, rec, cfg):
 def load_frame(root, rec, cfg):
     grid = Grid(**cfg["grid"])
     radar = radar_only(root, rec, cfg)
-    sample = dict(id=rec["id"], radar=radar, origin=np.zeros(3, np.float32),
-                  lidar=np.empty((0, 3), np.float32))
-    if rec.get("lidar"):
-        pts, origin, good = cloud(root, rec, "lidar")
-        sample.update(lidar=pts, origin=origin)
-    if rec.get("gt"):
-        raw = np.load(root / rec["gt"], allow_pickle=False)
-        if raw.shape != grid.shape:
-            raise ValueError(f"GT must be XYZ {grid.shape}, got {raw.shape}")
-        target = remap(raw, cfg["mapping"])
-    else:
-        target = np.full(grid.shape, IGNORE, np.uint8)
-    legacy = np.ones(grid.shape, bool)
-    if rec.get("legacy_mask"):
-        legacy = np.load(root / rec["legacy_mask"], allow_pickle=False)
-        if legacy.shape != grid.shape or not np.isin(legacy, [0, 1]).all():
-            raise ValueError("Invalid original evaluator mask")
-        legacy = legacy.astype(bool)
-    elif cfg["legacy_ground"] == "mask" and rec.get("gt"):
-        raise ValueError("Need original evaluator mask for this protocol")
+    if not rec.get("gt"):
+        raise ValueError("Missing offline occupancy target")
+    target = remap(np.load(root / rec["gt"], allow_pickle=False), cfg["mapping"])
+    if target.shape != grid.shape:
+        raise ValueError("Offline GT grid mismatch")
     if rec.get("fov"):
         fov = np.load(root / rec["fov"], allow_pickle=False)
         if fov.shape != grid.shape or not np.isin(fov, [0, 1]).all():
             raise ValueError("Invalid FoV mask")
         target[~fov.astype(bool)] = IGNORE
-        sample["fov"] = fov.astype(bool)
-    sample["pseudo"] = np.zeros(grid.shape, bool)
-    if rec.get("votes"):
-        if not rec.get("votes_verified") or not rec.get("lidar"):
-            raise ValueError("Point masks require verified segmentation and aligned LiDAR")
-        scores = np.load(root / rec["votes"], allow_pickle=False)[good]
-        sample.update(ground_votes(target, pts, scores, grid, cfg.get("confidence", .9)))
-    sample.update(target=target, bg_only=target == BG, legacy=legacy)
-    return sample
+    return dict(id=rec["id"], radar=radar, target=target)
 
 
 def batch_points(arrays, device):
@@ -157,16 +134,13 @@ class Dataset:
                 token = (key, str(row[key]).strip().casefold())
                 if not token[1] or seen.setdefault(token, split) != split:
                     raise ValueError(f"Split leakage or empty {key}")
-            for sensor in ("radar", "lidar"):
-                if not row.get(sensor):
-                    continue
-                if abs(row[sensor + "_ns"] - row["ref_ns"]) > cfg["max_dt_ms"] * 1e6:
-                    raise ValueError(f"Out of sync {sensor}")
-                aligned(row, sensor)
-                scan = (sensor, (self.root / row[sensor]).resolve())
-                if scan in scans:
-                    raise ValueError(f"Duplicate {sensor} scan")
-                scans.add(scan)
+            if abs(row["radar_ns"] - row["ref_ns"]) > cfg["max_dt_ms"] * 1e6:
+                raise ValueError("Out of sync radar")
+            aligned(row, "radar")
+            scan = (self.root / row["radar"]).resolve()
+            if scan in scans:
+                raise ValueError("Duplicate radar scan")
+            scans.add(scan)
             self.splits[split].append(row)
         if not self.splits["train"] or not self.splits["val"]:
             raise ValueError("Separate training and validation clips required")
@@ -179,11 +153,11 @@ class Dataset:
     def audit_files(self):
         files, owners = {}, {}
         for row in self.rows:
-            for key in ("radar", "lidar", "gt", "legacy_mask", "fov", "votes"):
+            for key in ("radar", "gt", "fov"):
                 if not row.get(key):
                     continue
                 h = file_hash(self.root / row[key])
-                if key in ("radar", "lidar") and owners.setdefault((key, h), row["split"]) != row["split"]:
+                if key == "radar" and owners.setdefault((key, h), row["split"]) != row["split"]:
                     raise ValueError(f"Duplicate {key} content across splits")
                 files.setdefault(row["id"], {})[key] = h
         return files

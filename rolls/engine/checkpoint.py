@@ -18,12 +18,12 @@ def load(path):
 
 def restore(state, net, optimizer, scaler, rng, run_hash):
     if state["run_hash"] != run_hash:
-        raise ValueError("Resume requires the same split, settings, initial weights and stage")
+        raise ValueError("Resume requires the same conditional dataset and settings")
     net.load_state_dict(state["model"])
     optimizer.load_state_dict(state["optimizer"])
     scaler.load_state_dict(state["scaler"])
     rng.bit_generator.state = state["sampler"]
     torch.set_rng_state(state["torch_rng"])
-    if state["cuda_rng"] is not None:
-        torch.cuda.set_rng_state(state["cuda_rng"])
-    return state["step"], state["best"]
+    if state["cuda_rng"] is not None and next(net.parameters()).is_cuda:
+        torch.cuda.set_rng_state(state["cuda_rng"], next(net.parameters()).device)
+    return state["epoch"], state["best"]

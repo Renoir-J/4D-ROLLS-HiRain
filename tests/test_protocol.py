@@ -10,18 +10,11 @@ from rolls.common import config
 from rolls.data.hirain import Dataset, batch_points, pcd, radar_only
 from rolls.data.nuscenes import observed_gt
 from rolls.data.transforms import Grid, aligned, apply, rae, transform
-from rolls.engine.losses import terms
-from rolls.engine.sampling import sample_gt
 from rolls.eval.geometry import aggregate, chamfer, render
 from rolls.eval.ssc import Metrics, counts, summarize, windows
 from rolls.models.heads import probabilities
 from rolls.models.query import sample
 from rolls.models.tpv import TPV
-from rolls.supervision.height import height_map
-from rolls.supervision.labels import export_ids, ground_votes, remap
-from rolls.supervision.rays import pairs
-from rolls.supervision.teacher import freeze
-from tools.verify_geometry import score
 
 
 class Sensors(unittest.TestCase):
@@ -71,27 +64,6 @@ class Sensors(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "leakage"):
             Dataset(p, self.cfg)
 
-    def test_labels(self):
-        np.testing.assert_equal(remap(np.array([3, 255]), {"3": "bg_only"}), [4, 255])
-        with self.assertRaises(ValueError):
-            remap(np.array([3]), {})
-        with self.assertRaises(ValueError):
-            remap(np.array([255]), {"255": "free"})
-
-    def test_conflict(self):
-        target = np.full(self.g.shape, 4, np.uint8)
-        p = self.g.xyz(np.array([[1, 1, 1], [1, 1, 1], [2, 1, 1], [3, 1, 1]]))
-        res = ground_votes(target, p, np.array([[0, 1, 0], [1, 1, 0], [1, 1, 1], [1, 1, 0]]), self.g)
-        np.testing.assert_equal(target[1:4, 1, 1], [4, 4, 3])
-        self.assertEqual(res["pseudo"].sum(), 1)
-
-    def test_rays(self):
-        q, info = pairs(np.array([[2., 0, 0], [2.2, 0, 0], [102.4, 0, 0], [0, 0, 0]]), np.zeros(3), self.g)
-        self.assertEqual(info["same_voxel"], 1)
-        self.assertEqual(info["accepted"], 0)  # Surface and free queries conflict across beams.
-        q, _ = pairs(np.array([[2., 0, 0]]), np.zeros(3), self.g)
-        np.testing.assert_allclose(q[0, :, 0], [1.9, 2.1])
-
     def test_occlusion(self):
         pts = np.array([[4.2, 0, 0]], np.float32)
         y = observed_gt(pts, np.zeros(3), np.array([17]), self.g)
@@ -100,33 +72,12 @@ class Sensors(unittest.TestCase):
         self.assertEqual(y[tuple(self.g.index([2., 0, 0]))], 0)
         self.assertEqual(y[tuple(self.g.index([2., 1., 0]))], 255)
 
-    def test_height(self):
-        z, m = height_map(np.array([[2.1, 0, 0]]), np.array([[2.1, 0, -2.], [2.1, 0, -1.], [10., 0, 1.]]), self.g)
-        self.assertEqual(m.sum(), 1)
-        self.assertAlmostEqual(z[m][0], 1.6, places=5)
 
 
 class Network(unittest.TestCase):
-    def test_unobserved_gradient(self):
-        for mode, n in (("binary", 1), ("direct", 4), ("conditional", 4)):
-            x = torch.randn(1, 5, n, requires_grad=True)
-            loss = sum(terms(x, torch.full((1, 5), 255), mode).values())
-            loss.backward()
-            self.assertEqual(loss.item(), 0)
-            self.assertEqual(x.grad.abs().sum(), 0)
-
-    def test_coarse(self):
-        x = torch.zeros(1, 5, 4, requires_grad=True)
-        y = torch.tensor([[4, 0, 5, 255, 2]])
-        a = terms(x, y, "conditional")
-        self.assertAlmostEqual(a["semantic"].item(), (-np.log(2/3)+np.log(3))/2, places=5)
-        a["semantic"].backward()
-        self.assertEqual(x.grad[0, 1:4].abs().sum(), 0)
-        self.assertEqual(x.grad[0, 0, 1], x.grad[0, 0, 3])
-
     def test_logits(self):
         x = torch.randn(3, 15, 4)
-        p = probabilities(x, "conditional")
+        p = probabilities(x)
         torch.testing.assert_close(p.sum(-1), torch.ones(3, 15))
         torch.testing.assert_close(1-p[..., 0], x[..., 0].sigmoid())
 
@@ -138,7 +89,7 @@ class Network(unittest.TestCase):
     def test_batch_empty_and_chunks(self):
         cfg = config("configs/debug.json")
         cfg["grid"] = dict(lower=[0, 0, 0], shape=[8, 6, 5], size=.4)
-        net = TPV(cfg, "conditional").eval()
+        net = TPV(cfg).eval()
         data = batch_points([np.zeros((0, 3), np.float32), np.ones((1, 3), np.float32)], "cpu")
         with torch.no_grad():
             a = net.predict(*data, 999)
@@ -147,69 +98,18 @@ class Network(unittest.TestCase):
         torch.testing.assert_close(a, b)
         torch.testing.assert_close(a.sum(1), torch.ones_like(a[:, 0]))
 
-    def test_teacher_leakage(self):
-        with self.assertRaises(ValueError):
-            freeze(None, {"stage": "teacher", "split_hash": "wrong"}, "expected")
-
-    def test_strata(self):
-        y = np.repeat(np.arange(6), 100)
-        f = dict(counts=np.bincount(y), labels=y, linear=np.arange(len(y)))
-        idx, cls = sample_gt(f, 100, np.random.default_rng(1), True)
-        np.testing.assert_equal(np.bincount(cls), [25]*4)
-        self.assertEqual(len(np.unique(idx)), len(idx))
 
 
 class Evaluation(unittest.TestCase):
-    def test_sparse_replay_honors_legacy_and_unknown(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "labels.npz"
-            np.savez(path, labels=np.array([0, 1, 2, 3, 255, 4, 5], np.uint8),
-                     linear=np.array([0, 1, 2, 4, 6, 7, 9], np.int64),
-                     legacy_bits=np.packbits([1, 1, 1, 1, 0, 1, 1, 1, 1, 1]))
-            pred = np.array([0, 1, 0, 1, 0, 1, 1, 1, 1, 0], np.uint8).reshape(2, 1, 5)
-            cm = score(path, {"a": pred, "b": 1-pred})
-        np.testing.assert_array_equal(cm["a"], [[1, 0], [2, 2]])
-        np.testing.assert_array_equal(cm["b"], [[0, 1], [2, 2]])
-
-    def test_required_regression(self):
+    def test_occupied_confusion(self):
         m = Metrics(Grid((0, 0, 0), (5, 1, 1), .4))
         y = np.array([0, 1, 2, 3, 255])[:, None, None]
-        h = np.array([0, 3, 2, 1, 2])[:, None, None]
-        m.update(y, h, h > 0)
-        a = m.result()["full"]
-        self.assertEqual(a["native"]["miou"], 1/3)
-        self.assertEqual(a["legacy"]["miou"], 1.)
-        self.assertEqual(a["sc"]["iou"][1], 1.)
-        self.assertEqual(a["coverage"]["total"], 4)
-        legacy, binary = export_ids(y)
-        np.testing.assert_equal(legacy.ravel(), [0, 1, 2, 1, 255])
-        np.testing.assert_equal(binary.ravel(), [0, 1, 1, 1, 255])
-
-    def test_ground_exclusion_and_coarse(self):
-        m = Metrics(Grid((0, 0, 0), (4, 1, 1), .4))
-        y = np.array([3, 4, 5, 255])[:, None, None]
-        h = np.array([0, 3, 2, 0])[:, None, None]
-        m.update(y, h, h > 0, legacy=y != 3)
-        a = m.result()["full"]
-        self.assertEqual(a["sc"]["iou"][1], 1)
-        self.assertAlmostEqual(a["native_sc"]["iou"][1], 2/3)
-        self.assertEqual(a["native"]["support"], [0, 0, 0, 1])
-        self.assertEqual(a["legacy"]["support"], [0, 1, 0])
-        self.assertIsNone(a["legacy"]["iou"][2])
-
-    def test_subtract_at_count_level(self):
-        g = Grid((0, 0, 0), (2, 1, 1), .4)
-        total, part = Metrics(g), Metrics(g)
-        y = np.array([0, 3])[:, None, None]
-        for m in (total, part):
-            m.update(y, y, y > 0)
-        total.update(y, np.zeros_like(y), np.zeros_like(y))
-        self.assertEqual(total.result()["full"]["sc"]["miou"], .5)
-        x = total.excluding(part).result()["full"]
-        self.assertEqual(x["sc"]["miou"], 0)
-        self.assertEqual(x["coverage"]["total"], 2)
-        with self.assertRaises(ValueError):
-            part.excluding(total)
+        h = np.array([0, 2, 1, 3, 2])[:, None, None]
+        m.update(y, h)
+        full = m.result()["full"]
+        self.assertEqual(full["semantic"]["miou"], 1/3)
+        self.assertEqual(full["occupancy"]["iou"][1], 1.)
+        self.assertEqual(full["valid"], 4)
 
     def test_windows(self):
         d = windows(Grid(**config("configs/base.json")["grid"]))

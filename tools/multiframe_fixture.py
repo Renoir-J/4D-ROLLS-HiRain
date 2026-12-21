@@ -4,7 +4,9 @@ from pathlib import Path
 
 import numpy as np
 
-from rolls.common import config, write
+from rolls.multiframe.labels import SCAN_CONFIG
+
+from rolls.common import write
 from rolls.data.nuscenes import RADARS
 from rolls.data.transforms import Grid
 
@@ -29,7 +31,7 @@ def create(root):
     for folder in ["truth/motion", "truth/grids", "scores", "samples/LIDAR_TOP",
                    "sweeps/LIDAR_TOP", "lidarseg/"+version]:
         (root/folder).mkdir(parents=True, exist_ok=True)
-    grid = Grid(**config("configs/nuscenes.json")["grid"])
+    grid = Grid(**SCAN_CONFIG["grid"])
     wall = np.array([15.05, .05, .05])
     extra = np.array([13.25, 4.15, 1.05])  # real static surface only visible between keyframes
     speckle = np.array([5.05, .05, .05])

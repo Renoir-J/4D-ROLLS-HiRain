@@ -3,7 +3,7 @@ import os
 
 import numpy as np
 
-from rolls.supervision.labels import FREE, IGNORE
+from rolls.multiframe.labels import FREE, IGNORE
 
 
 def linear(points, grid):

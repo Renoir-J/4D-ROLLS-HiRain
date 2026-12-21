@@ -5,7 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from rolls.common import config, digest, file_hash, read_json, write
+from rolls.multiframe.labels import SCAN_CONFIG
+
+from rolls.common import digest, file_hash, read_json, write
 from rolls.cmt.model import SHA256
 from rolls.cmt.tracking import angle, bridge_priors, category, counts, decode, hidden_interval, track
 from rolls.data.nuscenes import observed_gt, read_lidar
@@ -156,7 +158,7 @@ def run(a):
     detections, hashes = load(book, a.root, fs, keys, a.detections)
     frames = fs[keys[0]:keys[-1]+1]
     keys = [i-keys[0] for i in keys]
-    grid = Grid(**config("configs/nuscenes.json")['grid'])
+    grid = Grid(**SCAN_CONFIG['grid'])
     protocol = dict(scene=a.scene, first=a.begin, last=a.begin+len(keys)-1, version=a.version,
                     model=SHA256, inference=a.detections.name, detections=digest(hashes),
                     min_free=a.min_free, reject_ratio=a.reject_ratio, motion='off', grid=vars(grid),

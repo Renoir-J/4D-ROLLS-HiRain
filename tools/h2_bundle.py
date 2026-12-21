@@ -9,6 +9,8 @@ from zipfile import ZipFile
 
 import numpy as np
 
+from rolls.multiframe.labels import SCAN_CONFIG
+
 if __package__:
     from .h2_manifest import COUNTS, EXTRAS, INDEX, coverage, describe, inventory, read, require, save
 else:
@@ -113,7 +115,7 @@ def bundle(base, max_mib=192):
     save(out/'cache-manifest.json', cache)
     shutil.copyfile(base/'gate.json', out/'gpu-preflight.json')
     shutil.copyfile(Path(__file__).resolve().parents[1]/'docs/B-delivery.md', out/'README.md')
-    cfg = read(Path('configs/nuscenes.json'))
+    cfg = SCAN_CONFIG
     jobs = {n:(base/(n+'.id')).read_text().strip() for n in ('data','probe','detect','post','verify','pack')}
     save(out/'run-config.json', dict(**header, jobs=jobs, grid=cfg['grid'], mapping=cfg['mapping'],
          mode='B', motion='off', margin=.4, min_free=2, reject_ratio=2., history=10,

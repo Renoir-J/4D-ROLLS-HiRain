@@ -58,7 +58,7 @@ def build(root, version, split_file, out, cfg, cached=None):
 - 代码 {env['git']}，配置 {stats['config_hash']}。完整环境、源码指纹和清单校验值见 JSON。
 - 五部雷达各取一个关键帧，先按标定和位姿转换到 LiDAR 关键帧时刻的车辆坐标。时间差绝对值的最小值、中位数、P95 和最大值为 {stats['dt_abs_ms']} ms。丢弃 {stats['rejected_channels']} 个超时通道。
 - XYZ 顺序，原点 {cfg['grid']['lower']} m，尺寸 {cfg['grid']['shape']}，间隔 {cfg['grid']['size']} m。只用雷达 XYZ 推理。
-- 稀疏标注范围为可见射线与首个回波。内部编号 0 空闲、1 障碍物、2 前景、3 地面、4 合并背景、5 仅占用、255 忽略。地面计入占用。公司旧口径未核实。
+- 离线监督使用 0 空闲、1 地面、2 障碍物、3 前景、255 忽略。最终网格与可见性设置以 prepared.json 为准。
 - 本关核验元数据与划分。传感器文件校验、叠图和可用点数另见 G1。"""
     report(out, "G0", "实验协议与环境", "元数据通过", body, stats)
 

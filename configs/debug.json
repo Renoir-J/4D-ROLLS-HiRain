@@ -1,18 +1,9 @@
 {
   "extends": "base.json",
   "channels": 16,
-  "mapping": {"10":"free","11":"obstacle","12":"foreground","13":"ground","14":"bg_only","15":"occupied","255":"ignore"},
-  "legacy_ground": "include",
+  "mapping": {"10":"free","11":"obstacle","12":"foreground","13":"ground","255":"ignore"},
   "queries": 2048,
   "synthetic": true,
-  "schedule": {
-    "stage1": {"lr": 0.002, "steps": 160, "accumulate": 1},
-    "teacher": {"lr": 0.002, "steps": 160, "accumulate": 1},
-    "stage2": {"lr": 0.0005, "steps": 80, "accumulate": 2},
-    "probe": {"lr": 0.005, "steps": 64},
-    "joint": {"lr": 0.002, "steps": 200},
-    "binary": {"lr": 0.002, "steps": 200},
-    "direct": {"lr": 0.002, "steps": 200},
-    "conditional": {"lr": 0.002, "steps": 200}
-  }
+  "lr": 0.002,
+  "epochs": 2
 }

@@ -6,19 +6,23 @@ import numpy as np
 
 from rolls.common import digest, read_json
 from rolls.data.transforms import Grid
-from rolls.supervision.labels import IGNORE
+from rolls.supervision.labels import CLASSES, IGNORE, SCHEMA
 
 
 class Prepared:
     def __init__(self, root):
         self.root = Path(root)
         meta = read_json(self.root / "prepared.json")
+        if meta.get("schema") != SCHEMA or meta.get("classes") != list(CLASSES):
+            raise ValueError("Incompatible labels. Prepare a new conditional dataset")
         self.cfg, self.rows = meta["config"], meta["rows"]
         self.grid = Grid(**self.cfg["grid"])
         self.hash = digest(meta)
         self.splits = {k: [] for k in ("train", "dev", "val", "test")}
         seen, ids = {}, set()
         for row in self.rows:
+            if len(row["counts"]) != 4 or sum(row["counts"]) + row["ignore"] != self.grid.count:
+                raise ValueError("Invalid occupancy counts")
             key = row["split"]
             if (seen.setdefault(row["clip"], key) != key or row["id"] in ids
                     or seen.setdefault(row.get("scene", row["clip"]), key) != key):
@@ -61,6 +65,4 @@ class Prepared:
         f = self.training(token)
         target = np.full(self.grid.count, IGNORE, np.uint8)
         target[f["linear"]] = f["labels"]
-        return dict(**f, target=target.reshape(self.grid.shape),
-                    legacy=np.unpackbits(f["legacy_bits"], count=self.grid.count).reshape(self.grid.shape).astype(bool),
-                    pseudo=np.unpackbits(f["pseudo_bits"], count=self.grid.count).reshape(self.grid.shape).astype(bool))
+        return dict(**f, target=target.reshape(self.grid.shape))

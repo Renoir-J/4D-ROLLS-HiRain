@@ -10,7 +10,9 @@ from time import monotonic
 
 import numpy as np
 
-from rolls.common import config, digest, file_hash, write
+from rolls.multiframe.labels import SCAN_CONFIG
+
+from rolls.common import digest, file_hash, write
 from rolls.data.nuscenes import observed_gt, read_lidar, table
 from rolls.data.transforms import Grid
 from rolls.multiframe.boxes import Index
@@ -106,7 +108,7 @@ def generate(a, book, name, cfg, base):
 
 def run(a):
     meta = a.root/a.version
-    cfg = config("configs/nuscenes.json")
+    cfg = SCAN_CONFIG
     scenes = sorted(r["name"] for r in table(meta/"scene.json").values())
     if a.scene:
         scenes = sorted(set(a.scene))

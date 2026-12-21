@@ -4,7 +4,7 @@ import numpy as np
 import torch
 
 from rolls.data.hirain import batch_points
-from rolls.engine.train import amp, sync
+from rolls.runtime import amp, sync
 
 
 def measure(fn, device, warmup=20, steps=100):

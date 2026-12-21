@@ -13,7 +13,7 @@ from scipy.spatial.transform import Rotation
 from rolls.common import read_json
 from rolls.data.hirain import pcd
 from rolls.data.transforms import apply
-from rolls.supervision.labels import BG, FG, GROUND, IGNORE, OBS, OCC
+from rolls.multiframe.labels import BG, FG, GROUND, IGNORE, OBS, OCC
 
 RADARS = ("RADAR_FRONT", "RADAR_FRONT_LEFT", "RADAR_FRONT_RIGHT", "RADAR_BACK_LEFT", "RADAR_BACK_RIGHT")
 NAMES = (*RADARS, "LIDAR_TOP")

@@ -4,7 +4,7 @@ from collections import Counter
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from rolls.supervision.labels import FREE, IGNORE
+from rolls.multiframe.labels import FREE, IGNORE
 
 
 def errors(pred, truth):

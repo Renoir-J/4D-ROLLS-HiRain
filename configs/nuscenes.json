@@ -1,21 +1,8 @@
 {
   "extends": "base.json",
-  "grid": {"lower": [0, -25.6, -3], "shape": [128, 128, 15], "size": 0.4},
-  "channels": 16,
-  "mapping": {"0":"free","1":"obstacle","2":"foreground","3":"ground","4":"bg_only","5":"occupied","255":"ignore"},
-  "legacy_ground": "include",
   "dataset": "nuscenes",
+  "grid": {"lower": [0, -25.6, -1.8], "shape": [128, 128, 14], "size": 0.4},
+  "channels": 16,
   "max_dt_ms": 100,
-  "batch": 4,
-  "queries": 4096,
-  "schedule": {
-    "stage1": {"lr": 0.0004, "epochs": 7, "accumulate": 4},
-    "teacher": {"lr": 0.0004, "epochs": 7, "accumulate": 4},
-    "stage2": {"lr": 0.0001, "epochs": 2, "batch": 2},
-    "probe": {"lr": 0.001, "epochs": 2},
-    "joint": {"lr": 0.0004, "epochs": 7},
-    "binary": {"lr": 0.0004, "epochs": 7},
-    "direct": {"lr": 0.0004, "epochs": 7},
-    "conditional": {"lr": 0.0004, "epochs": 7}
-  }
+  "visibility": "completion"
 }

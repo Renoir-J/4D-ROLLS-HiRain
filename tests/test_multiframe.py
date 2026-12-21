@@ -10,7 +10,6 @@ from scipy.spatial.transform import Rotation
 
 from rolls.common import read_json, write
 from rolls.data.nuscenes import observed_gt, read_lidar, index
-from rolls.data.prepared import Prepared
 from rolls.data.transforms import Grid
 from rolls.multiframe.boxes import Box, Index
 from rolls.multiframe.fusion import Sweep, build
@@ -18,7 +17,6 @@ from rolls.multiframe.rays import fuse, traversed
 from tools.download import extract
 from tools.multiframe import parse, run
 from tools.multiframe_fixture import create
-from tools.pack import pack
 
 
 def yaw(angle):
@@ -181,17 +179,16 @@ class Pipeline(unittest.TestCase):
         self.assertEqual((ray["rejected_false"], ray["rejected_true"]), (3, 0))
         self.assertGreater(ray["tp"], result["totals"]["single"]["tp"])
         self.assertEqual(ray["false_free"], 0)
-        single = Prepared(root/"single")
-        pack(root/"rays")
-        dense = Prepared(root/"rays")
-        self.assertNotEqual(single.hash, dense.hash)
-        self.assertEqual(single.hashes, dense.hashes)
+        single = read_json(root/"single/audit.json")
+        dense = read_json(root/"rays/audit.json")
+        self.assertEqual([r["id"] for r in single["rows"]], [r["id"] for r in dense["rows"]])
+        grid = Grid(**single["config"]["grid"])
         for row in index(self.root, "v1.0-mini", self.root/"splits.py"):
-            key = row["id"]
-            a, b = single.frame(key), dense.frame(key)
-            np.testing.assert_array_equal(a["target"], observed_gt(*read_lidar(self.root, row, self.root), single.grid))
-            for k in ("radar", "pairs", "height", "lidar", "origin"):
-                np.testing.assert_array_equal(a[k], b[k])
+            token = row["id"]
+            with np.load(root/"single/labels"/(token+".npz")) as f:
+                np.testing.assert_array_equal(f["target"], observed_gt(*read_lidar(self.root,row,self.root),grid))
+            np.testing.assert_array_equal(np.load(root/"single/radar"/(token+".npy")),
+                                          np.load(root/"rays/radar"/(token+".npy")))
         with np.load(root/"sources/l1.npz") as src:
             np.testing.assert_allclose(src["origin"], [.65, 0., 0.])
             self.assertEqual(src["raw_indices"][0], 1)
@@ -217,4 +214,4 @@ class Pipeline(unittest.TestCase):
         self.assertNotIn("moving_in_static", d["static_pool"]["motion"])
         self.assertNotIn("fixed_reference_iou", d["totals"]["rays"])
         self.assertEqual(d["totals"]["baseline"], d["totals"]["motion"])
-        self.assertEqual(Prepared(root/"rays").rows[0]["id"], "s1")
+        self.assertEqual(read_json(root/"rays/audit.json")["rows"][0]["id"], "s1")

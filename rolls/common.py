@@ -19,10 +19,8 @@ def config(path):
     cfg = read_json(path)
     if "extends" in cfg:
         cfg = {**config(Path(path).parent / cfg.pop("extends")), **cfg}
-    if cfg["legacy_ground"] not in {"include", "mask", "unverified"}:
-        raise ValueError("legacy_ground must be include, mask or unverified")
-    if cfg["queries"] < 6 or min(cfg["batch"], cfg["accumulate"], cfg["chunk"], cfg["pairs"]) < 1:
-        raise ValueError("Invalid sampling configuration")
+    if min(cfg[k] for k in ("batch", "accumulate", "queries", "chunk", "lr", "epochs")) <= 0:
+        raise ValueError("Invalid training configuration")
     return cfg
 
 

@@ -43,13 +43,9 @@ def scene(grid, rng, frame):
     ijk = grid.index(p)
     for label in (13, 11, 12):
         raw[tuple(ijk[labels == label].T)] = label
-    if frame < 16 and frame % 4 == 1:
-        raw[np.isin(raw, [11, 13])] = 14
-    if frame < 16 and frame % 4 == 2:
-        raw[(raw == 11) & (rng.random(grid.shape) < .3)] = 15
     sel = rng.random(len(p)) < .065
     radar = p[sel] + rng.normal(0, [.04, .04, .065], (sel.sum(), 3))
-    return radar.astype(np.float32), (p-c).astype(np.float32), raw, c
+    return radar.astype(np.float32), raw
 
 
 def generate(root, cfg):
@@ -61,14 +57,11 @@ def generate(root, cfg):
     for i in range(24):
         split = "train" if i < 16 else "dev" if i < 20 else "val"
         stem = f"sim_{i:03d}"
-        radar, lidar, raw, c = scene(Grid(**cfg["grid"]), rng, i)
-        t = np.eye(4)
-        t[:3, 3] = c
+        radar, raw = scene(Grid(**cfg["grid"]), rng, i)
         stamp = 1_000_000_000 + i*100_000_000
         row = dict(id=stem, synthetic=True, split=split, clip=f"clip_{i//2}", scene=f"scene_{i//2}",
-                   ref_ns=stamp, radar_ns=stamp, lidar_ns=stamp, radar_to_ego=np.eye(4).tolist(),
-                   lidar_to_ego=t.tolist())
-        for key, data in [("radar", radar), ("lidar", lidar), ("gt", raw)]:
+                   ref_ns=stamp, radar_ns=stamp, radar_to_ego=np.eye(4).tolist())
+        for key, data in [("radar", radar), ("gt", raw)]:
             row[key] = stem + "_" + key + ".npy"
             np.save(root / row[key], data)
         rows.append(row)

@@ -16,7 +16,7 @@ ORIGIN = LOW - [STEP*PAD,0,0]
 PAD_SHAPE = (SHAPE[0]+PAD,*SHAPE[1:])
 NATIVE = (40,512,512)
 NMIN = np.array([-51.2,-51.2,-5.])
-# Local production labels. These are not rolls.supervision.labels internal indices.
+# Production order shared with the conditional model.
 MAP = np.array([255]+[3]*8+[2]*5+[3]*10+[1]*4+[2]*3+[255],np.uint8)
 RANK = np.zeros(256,np.uint8)
 RANK[[2,1,3]] = [1,2,3]

@@ -9,10 +9,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from rolls.multiframe.labels import SCAN_CONFIG
+
 from rolls.cmt.cuda import CudaDetector
 from rolls.cmt.model import SHA256
 from rolls.cmt.tracking import decode
-from rolls.common import config, digest, file_hash, read_json, write
+from rolls.common import digest, file_hash, read_json, write
 from rolls.data.nuscenes import observed_gt, read_lidar
 from rolls.data.transforms import Grid
 from rolls.multiframe.boxes import Index
@@ -93,7 +95,7 @@ def process(book, frames, keys, local, seg, folder, dst, key, revision, gate_has
     started = monotonic()
     det = restored(book,frames,folder,key)
     _, boxes, _, counts = paired(book,frames,det,keys)
-    grid = Grid(**config('configs/nuscenes.json')['grid'])
+    grid = Grid(**SCAN_CONFIG['grid'])
     opt = SimpleNamespace(margin=.4,min_speed=.5,mos_threshold=.5,min_free=2,reject_ratio=2.)
     scans = []
     for d,b in zip(frames,boxes,strict=True):

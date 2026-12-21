@@ -1,4 +1,4 @@
-"""Generate paired single-scan and temporal nuScenes Prepared datasets."""
+"""Compare historical single-scan and temporal targets offline."""
 import argparse
 import os
 from collections import Counter
@@ -9,14 +9,14 @@ from pathlib import Path
 
 import numpy as np
 
-from rolls.common import config, digest, file_hash, read_json, write
-from rolls.data.nuscenes import index
-from rolls.data.prepared import Prepared
+from rolls.multiframe.labels import SCAN_CONFIG
+
+from rolls.common import digest, file_hash, read_json, write
+from rolls.data.nuscenes import index, observed_gt, read_lidar, read_radar
 from rolls.data.transforms import Grid
 from rolls.multiframe.audit import errors, evaluate, summarize, totals
 from rolls.multiframe.boxes import Box, Index
 from rolls.multiframe.fusion import build, scan, split
-from tools.prepare import process
 
 STAGES = ("single", "baseline", "auto", "motion", "rays")
 
@@ -75,29 +75,21 @@ def serialize(boxes):
             for key, b in boxes.items()}
 
 
-def save_frame(base, dest, row, gt, ev, sources, key):
+def save_frame(dest, row, radar, gt, sources, key):
     token = row["id"]
-    radar = dest/"radar"/(token+".npy")
+    radar_file = dest/"radar"/(token+".npy")
     labels = dest/"labels"/(token+".npz")
-    np.save(radar, np.load(base/"radar"/radar.name, allow_pickle=False))
-    with np.load(base/"labels"/labels.name, allow_pickle=False) as f:
-        arrays = dict(f)
-    ids = np.flatnonzero(gt.ravel() != 255).astype(np.int32)
-    values = gt.ravel()[ids]
-    order = np.argsort(values, kind="stable")
-    counts = np.bincount(values, minlength=6)
-    arrays.update(linear=ids[order], labels=values[order], counts=counts)
-    np.savez(labels, **arrays)
-    np.savez_compressed(dest/"evidence"/labels.name, **ev)
-    record = dict(row, source=digest([key, dest.name, sources]), counts=counts.tolist(),
-                  ignore=int(gt.size-len(ids)), label_source=dest.name,
-                  files=[file_hash(radar), file_hash(labels)], sources=sources)
+    np.save(radar_file, radar)
+    np.savez_compressed(labels, target=gt)
+    record = dict(id=token, scene=row["scene"], split=row["split"], sources=sources,
+                  source=digest([key, dest.name, sources]), label_source=dest.name,
+                  files=[file_hash(radar_file), file_hash(labels)])
     write(dest/"records"/(token+".json"), record)
     return record
 
 
 def run(a):
-    cfg = config("configs/nuscenes.json")
+    cfg = SCAN_CONFIG
     grid = Grid(**cfg["grid"])
     meta = a.root/a.version
     book = Index(meta, set(a.scene))
@@ -136,8 +128,8 @@ def run(a):
             files += [folder/(k+".npy") for k in selected]
     if truth_dir:
         files += [truth_dir/(r["id"]+".npy") for r in targets]
-    files += [Path(__file__), Path("tools/prepare.py"), *Path("rolls/multiframe").glob("*.py"),
-              *Path("rolls/data").glob("*.py"), *Path("rolls/supervision").glob("*.py")]
+    files += [Path(__file__), *Path("rolls/multiframe").glob("*.py"),
+              *Path("rolls/data").glob("*.py")]
     options = {k: str(v) if isinstance(v, Path) else v for k, v in vars(a).items() if k != "out"}
     files.append(Path("rolls/multiframe/traverse.cpp"))
     if path := os.environ.get("ROLLS_RAY_LIB"):
@@ -204,28 +196,20 @@ def run(a):
         target = get(row["sensors"]["LIDAR_TOP"]["token"])
         sweeps = [get(k) for k in group]
         reference = load_array(truth_dir, token)
-        rec = process((a.root, row, cfg, a.segroot, base, digest([key, token, "first_returns_v1"])))
-        rec["label_source"] = "lidarseg" if a.segroot else "single_geometry"
-        write(base/"records"/(token+".json"), rec)
-        rows["single"].append(rec)
-        with np.load(base/"labels"/(token+".npz"), allow_pickle=False) as f:
-            single = np.full(grid.shape, 255, np.uint8)
-            single.ravel()[f["linear"]] = f["labels"]
+        radar, _ = read_radar(a.root, row, cfg["max_dt_ms"])
+        radar = radar[grid.valid(grid.index(radar))]
+        single = observed_gt(*read_lidar(a.root, row, a.segroot), grid)
+        rows["single"].append(save_frame(base, row, radar, single, [target.token], key))
         metrics["single"][token] = evaluate(single, single, None, reference)
         for stage in a.stages[1:]:
             inv = np.linalg.inv(book.ego(selected[target.token]))
             gt, evidence = build(sweeps, target, inv, single, grid, a, *modes(stage, a))
-            rows[stage].append(save_frame(base, root/stage, rec, gt, evidence, group, key))
+            rows[stage].append(save_frame(root/stage, row, radar, gt, group, key))
+            np.savez_compressed(root/stage/"evidence"/(token+".npz"), **evidence)
             metrics[stage][token] = evaluate(gt, single, evidence, reference)
         print(row["scene"], token, len(group), "sweeps", flush=True)
     for stage in a.stages:
-        stage_cfg = dict(cfg, gt_mode=stage, gt_run=key)
-        write(root/stage/"prepared.json", dict(config=stage_cfg, rows=rows[stage], subset=True))
-        ds = Prepared(root/stage)
-        for row in rows[stage]:
-            counts = np.bincount(ds.frame(row["id"])["target"].ravel(), minlength=256)
-            if counts[:6].tolist() != row["counts"] or counts[255] != row["ignore"]:
-                raise ValueError("Prepared roundtrip failed")
+        write(root/stage/"audit.json", dict(config=cfg, rows=rows[stage], gt_run=key))
     report = dict(run=key, frames=len(targets), sources=len(selected), grid=cfg["grid"],
                   holdout_keyframe_proxy=summarize(held),
                   nonkey_boxes={k: summarize(v) if v else None for k, v in quality.items()},

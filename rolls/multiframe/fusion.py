@@ -5,7 +5,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from rolls.multiframe.rays import fuse, linear, traversed
-from rolls.supervision.labels import BG, FG, FREE, GROUND, IGNORE, OBS, OCC
+from rolls.multiframe.labels import BG, FG, FREE, GROUND, IGNORE, OBS, OCC
 
 
 @dataclass
