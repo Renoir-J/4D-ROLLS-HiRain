@@ -37,3 +37,7 @@ python -m unittest tests.test_nucraft_los
 ```
 
 抽样运行需在生成和渲染命令末尾分别加 --partial。为避免混用缓存，修改 FOV、标定或输入版本后使用新输出目录。
+
+## 同帧 Radar 比较
+
+用 `python -m tools.nucraft_radar_view "$OUT" "$PCD" paired-404.html` 从完整导出和两份 PCD 对照目录构建离线查看器。PCD 目录的 frames.csv 应包含 scene、index、token、lidar、before_102.4m、after_51.2m 和对应的 _points 计数列。程序逐帧核验短量程点正好等于长量程中 X < 51.2 的点。右半区无 GT，训练时应忽略。
