@@ -1,3 +1,12 @@
+# 4D-ROLLS · Radar-only Conditional
+
+本开发分支采用单阶段端到端训练，模型仅输入 Radar，使用离线 LiDAR OCC GT 监督。请按 [训练骨架说明](docs/conditional-training.md) 准备数据、检查输入、训练与部署。
+
+在仓库根目录执行 `python -m tools.package_training --out dist` 可从当前 HEAD 生成独立训练压缩包。命令仅读取已提交的文件。
+
+<details>
+<summary>历史 nuScenes 实验报告与旧版命令（仅供复查，旧训练入口已移除）</summary>
+
 # 4D-ROLLS on nuScenes
 
 [Performance report (PDF)](output/pdf/4D-ROLLS-nuScenes.pdf) · [Interactive 3D viewer (HTML)](output/4D-ROLLS-nuScenes.html)
@@ -139,3 +148,5 @@ The narrative describes this run. Recheck the case notes and numerical conclusio
 </details>
 
 For custom data, see the [adapter guide](docs/adapter.md). For Docker, build with `docker build --build-arg BASE_IMAGE=your-pytorch-image -t rolls .` and mount data and outputs at `/work/local` and `/work/runs` with `--gpus all`.
+
+</details>

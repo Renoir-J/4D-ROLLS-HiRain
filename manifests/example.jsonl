@@ -1,2 +1,3 @@
-{"id":"f001","clip":"clipA","split":"train","ref_ns":100,"radar_ns":100,"radar":"radar/001.pcd","radar_to_ego":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"lidar_ns":100,"lidar":"lidar/001.npy","lidar_to_ego":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"gt":"gt/001.npy"}
+{"id":"f001","clip":"clipA","split":"train","ref_ns":100,"radar_ns":100,"radar":"radar/001.pcd","radar_to_ego":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"gt":"gt/001.npy"}
+{"id":"f003","clip":"clipC","split":"dev","ref_ns":300,"radar_ns":300,"radar":"radar/003.pcd","radar_to_ego":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"gt":"gt/003.npy"}
 {"id":"f002","clip":"clipB","split":"val","ref_ns":200,"radar_ns":200,"radar":"radar/002.pcd","radar_to_ego":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"gt":"gt/002.npy"}
