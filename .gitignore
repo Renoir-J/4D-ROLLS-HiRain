@@ -33,3 +33,4 @@
 
 !/tools/h2/
 !/tools/h2/*.sh
+!/rolls/multiframe/los.cpp
