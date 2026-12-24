@@ -4,6 +4,7 @@ import torch
 
 from rolls.data.hirain import batch_points
 from rolls.supervision.labels import IGNORE
+from rolls.supervision.rays import sample_pairs
 
 
 def sample_gt(frame, n, rng):
@@ -25,6 +26,12 @@ def sample_gt(frame, n, rng):
 def batch(ds, rows, rng, device):
     frames = [ds.training(row["id"]) for row in rows]
     points, mask = batch_points([f["radar"] for f in frames], device)
+    if ds.pretrain:
+        samples = [sample_pairs(f["pairs"], ds.cfg["pairs"], rng) for f in frames]
+        xyz, labels = (torch.from_numpy(np.stack(a)).to(device) for a in zip(*samples))
+        height, hmask = (torch.from_numpy(np.stack([f[k] for f in frames])).to(device)
+                         for k in ("height", "hmask"))
+        return points, mask, xyz, labels, height, hmask
     samples = [sample_gt(f, ds.cfg["queries"], rng) for f in frames]
     ids, y = (torch.from_numpy(np.stack(a)).to(device) for a in zip(*samples))
     return points, mask, ds.grid.centres(ids), y

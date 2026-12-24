@@ -1,32 +1,68 @@
-"""One end-to-end radar model, supervised at offline OCC query locations."""
+"""Geometry pretraining and conditional GT fine-tuning with separate run states."""
 import math
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from rolls.common import digest, write
+from rolls.common import digest, file_hash, write
 from rolls.engine import checkpoint
-from rolls.engine.losses import terms
+from rolls.engine.losses import geometry_terms, terms
 from rolls.engine.sampling import batch
+from rolls.models.geometry import GeometryTPV
 from rolls.models.tpv import TPV
 from rolls.runtime import amp
-from rolls.supervision.labels import CLASSES, SCHEMA
+from rolls.supervision.labels import CLASSES
 
 
 def forward_loss(model, data):
-    points, mask, xyz, labels = data
-    return terms(model(points, mask, xyz), labels)
+    points, mask, xyz, labels, *height = data
+    outputs = model(points, mask, xyz)
+    if height:
+        return geometry_terms(outputs, labels, *height)
+    return terms(outputs, labels)
 
 
-def train(ds, device, *, output=None, resume=False):
+def objective(losses, cfg):
+    if "semantic" in losses:
+        return losses["geometry"] + losses["semantic"]
+    return (losses["geometry"] + cfg["height_pre"] * losses["height_pre"]
+            + cfg["height_post"] * losses["height_post"])
+
+
+def usable_pairs(rows):
+    return [r for r in rows if r["pairs"] and r["radar"]]
+
+
+@torch.inference_mode()
+def geometry_dev(model, ds, device):
+    model.eval()
+    rng = np.random.default_rng(ds.cfg["seed"])
+    rows = usable_pairs(ds.splits["dev"])
+    if not rows:
+        raise ValueError("No usable development surface pairs")
+    total = 0.
+    for row in rows:
+        data = batch(ds, [row], rng, device)
+        total += objective(forward_loss(model, data), ds.cfg).item()
+    return {"loss": total / len(rows), "frames": len(rows)}
+
+
+def train(ds, device, *, output=None, resume=False, init_backbone=None):
     from rolls.eval.validate import evaluate
 
     cfg = ds.cfg
-    rows = [row for row in ds.splits["train"] if sum(row["counts"])]
-    if not rows or not any(sum(row["counts"][1:]) for row in rows):
-        raise ValueError("Need valid occupied training voxels")
-    root = Path(output or ds.root/"conditional")
+    if init_backbone is not None and (resume or ds.pretrain):
+        raise ValueError("Backbone initialization is only for a new Stage 2 run")
+    if ds.pretrain:
+        rows = usable_pairs(ds.splits["train"])
+        if not rows:
+            raise ValueError("Need training frames with radar and surface pairs")
+    else:
+        rows = [row for row in ds.splits["train"] if sum(row["counts"])]
+        if not rows or not any(sum(row["counts"][1:]) for row in rows):
+            raise ValueError("Need valid occupied training voxels")
+    root = Path(output or ds.root/("stage1" if ds.pretrain else "conditional"))
     root.mkdir(exist_ok=True, parents=True)
     last = root/"last.pt"
     if not resume and (last.exists() or (root/"best.pt").exists()):
@@ -34,15 +70,28 @@ def train(ds, device, *, output=None, resume=False):
     device = torch.device(device)
     torch.manual_seed(cfg["seed"])
     rng = np.random.default_rng(cfg["seed"])
-    model = TPV(cfg).to(device)
+    model = GeometryTPV(cfg) if ds.pretrain else TPV(cfg)
+    source = None
+    if init_backbone is not None:
+        checkpoint.init_backbone(model, init_backbone)
+        source = file_hash(init_backbone)
+        print("Initialized backbone.* from Stage 1", source, flush=True)
+    model.to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
     enabled = cfg["amp"] and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=enabled)
-    run_hash = digest([SCHEMA, ds.hash, cfg])
+    run_hash = digest([ds.schema, ds.hash, cfg])
     start, best = 0, float("-inf")
     if resume:
-        start, best = checkpoint.restore(checkpoint.load(last), model, opt, scaler, rng, run_hash)
-    write(root/"settings.json", dict(schema=SCHEMA, classes=CLASSES, config=cfg, split_hash=ds.hash))
+        previous = checkpoint.load(last)
+        start, best = checkpoint.restore(previous, model, opt, scaler, rng, run_hash)
+        source = previous.get("backbone_sha256")
+        del previous
+    settings = dict(stage=ds.stage, schema=ds.schema, config=cfg, split_hash=ds.hash,
+                    run_hash=run_hash, backbone_sha256=source)
+    if not ds.pretrain:
+        settings["classes"] = CLASSES
+    write(root/"settings.json", settings)
     micro = cfg["batch"]
     effective = micro * cfg["accumulate"]
     for epoch in range(start, cfg["epochs"]):
@@ -57,7 +106,7 @@ def train(ds, device, *, output=None, resume=False):
                 data = batch(ds, selection, rng, device)
                 with amp(device, enabled):
                     losses = forward_loss(model, data)
-                    loss = (losses["geometry"] + losses["semantic"]) * (len(selection)/len(group))
+                    loss = objective(losses, cfg) * (len(selection)/len(group))
                 scaler.scale(loss).backward()
                 total += loss.detach().float().item() * len(group)
             scaler.unscale_(opt)
@@ -67,14 +116,19 @@ def train(ds, device, *, output=None, resume=False):
         average = total / len(rows)
         if not math.isfinite(average):
             raise FloatingPointError("Non-finite occupancy loss")
-        dev = evaluate(model, ds, device, "dev") if ds.splits["dev"] else None
-        score = dev["full"]["semantic"]["miou"] if dev else -average
-        if score is None:
-            raise ValueError("No occupied classes for development selection")
+        dev, score = None, -average
+        if ds.splits["dev"]:
+            if ds.pretrain:
+                dev = geometry_dev(model, ds, device)
+                score = -dev["loss"]
+            else:
+                dev = evaluate(model, ds, device, "dev")
+                score = dev["full"]["semantic"]["miou"]
+        if score is None or not math.isfinite(score):
+            raise ValueError("Invalid development score")
         improved = score > best
         best = max(best, score)
-        state = dict(schema=SCHEMA, classes=CLASSES, config=cfg, model=model.state_dict(),
-                     run_hash=run_hash, split_hash=ds.hash, epoch=epoch+1, best=best)
+        state = dict(**settings, model=model.state_dict(), epoch=epoch+1, best=best)
         if improved:
             checkpoint.save(root/"best.pt", state)
         checkpoint.save(last, dict(**state, optimizer=opt.state_dict(), scaler=scaler.state_dict(),

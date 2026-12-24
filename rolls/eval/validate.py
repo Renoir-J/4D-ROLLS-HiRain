@@ -17,7 +17,7 @@ def evaluate(model, ds, device, split="val"):
     if not rows:
         raise ValueError(f"Empty {split} split")
     model.eval()
-    metrics = Metrics(ds.grid)
+    metrics = Metrics(ds.grid, ds.cfg.get("regions"))
     for row in rows:
         f = ds.frame(row["id"])
         prediction = decode(predict(model, f["radar"], ds.cfg, device))

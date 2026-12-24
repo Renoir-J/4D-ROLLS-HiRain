@@ -3,6 +3,7 @@ import numpy as np
 
 FREE, GROUND, OBS, FG, IGNORE = 0, 1, 2, 3, 255
 CLASSES = ("free", "ground", "obstacle", "foreground")
+GEOMETRY_SCHEMA = "radar-surface-height-v1"
 SCHEMA = "radar-conditional-occ-v1"
 
 

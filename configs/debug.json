@@ -1,9 +1,0 @@
-{
-  "extends": "base.json",
-  "channels": 16,
-  "mapping": {"10":"free","11":"obstacle","12":"foreground","13":"ground","255":"ignore"},
-  "queries": 2048,
-  "synthetic": true,
-  "lr": 0.002,
-  "epochs": 2
-}

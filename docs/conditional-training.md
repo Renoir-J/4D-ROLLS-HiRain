@@ -1,87 +1,93 @@
-# 4D-ROLLS 单阶段 Radar OCC 训练骨架
+# Radar 几何预训练与 Conditional OCC 微调
 
-模型只读对齐后的雷达点。Point MLP 与 XY、XZ、YZ 三平面卷积提取特征，Query Decoder 输出一个占用 logit 和三个条件语义 logits。离线 LiDAR OCC GT 仅在输出端参与监督。所有有效格计算占用 BCE，已占用格再计算三类 CE，两项等权相加。推理时输出四类联合概率的 argmax。包内不含原始数据、模型权重、集群配置或自动提交脚本。
+两个阶段均只将 Radar 点云输入特征网络。Stage 1 用配对的 LiDAR PCD 自动生成几何监督。Stage 2 直接读取离线语义 OCC GT，支持只迁移三平面 CNN 或从头训练。部署只需 Stage 2 权重和已对齐的 Radar 输入。
 
-## 1. 环境和自检
+## 1. 安装与自检
 
-在解压后的根目录执行。推荐 Python 3.11 或 3.12，选择与目标机器驱动兼容的 PyTorch 构建。下列命令使用 Linux shell，均不会启动训练。
+在仓库根目录或解压后的训练包目录中执行。建议 Python 3.11 或 3.12，按机器环境安装对应的 PyTorch。训练包可先执行 `sha256sum -c SHA256SUMS` 核对文件。
 
 ```bash
-sha256sum -c SHA256SUMS
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m unittest tests.test_pipeline
+OMP_NUM_THREADS=1 python -m unittest discover -s tests
+mkdir -p local/configs
+cp configs/base.json configs/stage1.json configs/stage2.json local/configs/
 ```
 
-压缩包中的 `REVISION` 记录 Git 提交，`SHA256SUMS` 可在修改配置前验证。直接使用 Git 检出时跳过压缩包校验。没有产线数据时，可以在新的临时目录跑通合成数据读取与一次前向检查。
+测试只在临时目录创建小型点云和 GT，包含 CPU 参数更新、迁移范围和续训检查。训练数据量、划分比例、数据根目录和传感器型号均由使用方决定。
+
+## 2. 填写本地配置
+
+修改 `local/configs/` 下的副本，补齐所有 `null`。两阶段分别读取各自的 JSON，`extends` 相对于配置文件解析，子配置按顶层字段覆盖基础配置。若两阶段网格不同，请在子配置填写完整的 `grid` 对象。
+
+| 字段 | 含义 |
+| --- | --- |
+| `grid.lower`、`grid.shape`、`grid.size` | XYZ 下界（米）、三个方向的体素数、立方体边长（米）。上界不包含在内 |
+| `max_dt_ms` | 各传感器时间戳相对参考时刻的最大绝对偏差，单位毫秒 |
+| `features` | XYZ 之外的 Radar 字段，按输入顺序。空列表表示仅 XYZ |
+| `channels` | 三平面特征通道数，须为 4 的倍数。迁移时两阶段保持一致 |
+| `batch`、`accumulate`、`epochs`、`lr` | 微批大小、梯度累积次数、训练轮数和学习率，各阶段可独立设置 |
+| `seed`、`amp`、`weight_decay` | 随机种子、CUDA 混合精度开关和 AdamW 权重衰减 |
+| Stage 1 的 `pairs`、`ray_offset` | 每帧抽取的射线对数和沿射线的单侧偏移量（米）。每对产生两个查询 |
+| Stage 1 的 `height_pre`、`height_post` | XY 平面卷积前后两项高度 MSE 的权重，可设为 0 |
+| Stage 2 的 `mapping`、`queries`、`chunk` | 源标签 ID 到类别的映射、每帧训练采样数、预测分块大小 |
+| 可选 `regions` | 评估默认用全网格。可另设区域名到三个轴的半开索引区间的映射，格式为 `[[x0,x1],[y0,y1],[z0,z1]]` |
+
+## 3. 提供两份 JSONL 清单
+
+参考 `manifests/stage1.example.jsonl` 和 `manifests/example.jsonl`。每行表示同一参考时刻，文件路径相对于该清单。模板里的单位矩阵与时间戳仅示意格式。所有坐标用米，所有时间戳用纳秒。
+
+- 两阶段都需要唯一的 `id`、连续片段 `clip`、`split`、`ref_ns`、`radar`、`radar_ns` 和 `radar_to_ego`。可加 `scene`。帧 ID 使用英文字母、数字、下划线和短横线。至少提供 train，另可指定 dev、val、test。同一片段或场景不得跨划分。跨阶段自行隔离最终评测片段，避免在预训练中见到它们。
+- Stage 1 另需 `lidar`、`lidar_ns` 和 `lidar_to_ego`，无需类别或 GT。两路点云支持含 x、y、z 的 ASCII 或 binary PCD，也可用 N×3 NPY。压缩 PCD 需先转换。可用 `radar_fields`、`lidar_fields` 映射实际字段名。
+- 各传感器的 `*_to_ego` 是采集时刻传感器到车体的 4×4 刚体变换。异步时提供 `world_from_ref`、`world_from_radar`，Stage 1 同时提供 `world_from_lidar`。点和射线原点一起变换到参考车体系。若点已经对齐到参考系，使用单位矩阵、统一参考时间，且用 `lidar_origin_ref` 指定真实 LiDAR 原点的 XYZ。省略时由外参和位姿求原点。
+- Stage 2 另需 `gt`，为参考系下与网格同形的 XYZ 整数 NPY。只加载 Radar 和 GT 及可选掩码。通过 `mapping` 映射为 0 空闲、1 地面、2 障碍物、3 前景、255 忽略。未知空间标 255。两阶段均支持同形的 0/1 NPY `fov`，0 表示排除。
+- 准备过程会记录配置和文件校验值。数据、配置或划分变更后请使用新目录。可选运行 `python -m tools.pack PREPARED_DIR` 生成内存映射缓存。
+
+## 4. Stage 1 几何预训练
+
+对 LiDAR 回波 p 和单位射线方向 u，取 p − r·u 为空闲、p + r·u 为占用。偏移 r 由 `ray_offset` 设置。过滤越界、视野外、同体素及相互冲突的查询对。高度取每个 XY 格内 LiDAR 的最大 z 减网格 z 下界，仅在同时有 Radar 和 LiDAR 的格子上监督。训练跳过没有有效 Radar 或没有可用查询对的帧。
+
+损失为表面 BCE 加上两个加权高度 MSE。模型没有语义头，训练不需要 LiDAR Teacher。训练时会更新点特征、三平面 CNN、查询网络和几何辅助头。
 
 ```bash
-python -m tools.synthetic --root local/sim
-python -m tools.prepare --manifest local/sim/frames.jsonl --config configs/debug.json --out runs/check
-python -m tools.check_training_data runs/check --device cpu
+python -m tools.prepare --manifest local/pretrain.jsonl --config local/configs/stage1.json --out runs/pre
+python -m tools.check_training_data runs/pre --device cpu
+python -m tools.fit runs/pre --device cuda
 ```
 
-## 2. 产线数据接口
+`check_training_data` 核对文件和数组并执行随机权重前向检查。它无法判断标定或传感器时间戳的物理正确性。`fit` 读取准备目录中的阶段信息，保存 `runs/pre/stage1/best.pt` 和 `last.pt`。提供 dev 时按固定采样的几何损失选优。
 
-以 `manifests/example.jsonl` 为模板。每行一个 JSON 对象，文件路径相对于清单所在目录。样例中的时间戳和单位矩阵是占位值。每个数据集至少提供 train 和 val，推荐留出独立 dev 选模。同一连续片段不得跨划分。
-
-| 字段 | 约定 |
-|---|---|
-| `id`、`clip`、`split` | 唯一帧 ID、片段 ID、train / dev / val / test。可附 scene |
-| `ref_ns`、`radar_ns` | 参考时刻与采集时刻，单位 ns |
-| `radar` | XYZ 点云。支持 N×3 NPY、ASCII 或 binary PCD、JSON。空帧可读 |
-| `radar_to_ego` | 4×4 传感器到采集时刻车体的刚体变换。已对齐数据使用单位矩阵和相同时间戳 |
-| `world_from_ref`、`world_from_radar` | 异步帧需同时提供两时刻自车到世界的变换。默认时差上限 50 ms |
-| `gt` | 参考车体系、XYZ 轴顺序、整数型三维 NPY，必须与配置网格一致 |
-| `fov` | 可选同形 0/1 NPY。0 表示整格忽略，包括被遮挡的占用 |
-
-坐标单位为米，X 向前、Y 向左、Z 向上。标签为 **0 空闲、1 地面、2 障碍物、3 前景、255 忽略**。冲突在离线制标时按 3 > 1 > 2 处理。未观测空域必须在 GT 中标 255 或通过有效掩码排除。无掩码时清单模式使用所有非 255 标签。旧版类别编号不能直接混用。
-
-| 配置 | 体素大小 | XYZ 形状 | XYZ 下界 | XYZ 上界（不含） |
-|---|---|---|---|---|
-| `configs/base.json` 产线模板 | 0.4 m | 256×128×14 | (0, −25.6, −2.6) | (102.4, 25.6, 3.0) |
-| `configs/nuscenes.json` | 0.4 m | 128×128×14 | (0, −25.6, −1.8) | (51.2, 25.6, 3.8) |
-| nuCraft `--resolution 0.2` | 0.2 m | 256×256×28 | (0, −25.6, −1.8) | (51.2, 25.6, 3.8) |
-
-使用前先核实产线的原点、类别和标定。更换网格请同时修改 lower、shape、size。输入点在网格外会被裁掉。清单模式可复制 base.json 调整 mapping、channels、batch、accumulate、queries、lr、epochs。默认每帧采样 4096 个有效查询，一半均匀、一半按有效类别分层。
+## 5. Stage 2 GT 微调
 
 ```bash
-python -m tools.prepare --manifest data/frames.jsonl --config configs/base.json --out runs/line
-python -m tools.check_training_data runs/line --device cpu
+python -m tools.prepare --manifest local/finetune.jsonl --config local/configs/stage2.json --out runs/gt
+python -m tools.check_training_data runs/gt --device cpu
+python -m tools.fit runs/gt --device cuda --init-backbone runs/pre/stage1/best.pt
 ```
 
-`tools.prepare` 将配置写入 prepared.json。更改数据、标签映射或配置后使用新的输出目录。可选 `python -m tools.pack runs/line` 构建内存映射缓存。检查程序逐帧核对数据和校验值，报告各划分的类别计数、空帧数，并对每个划分的一帧做随机权重前向和损失检查。它不能判断外参或类别映射是否符合实际场景。
+只加载 `backbone.*` 的 XY、XZ、YZ 三个 PlaneNet。Point MLP、Query Decoder、占用和语义头重新初始化，网格取 Stage 2 配置。参数键和维度必须匹配。两阶段可用不同清单和不同网格，建议核对坐标系与分辨率变化对迁移的影响。全网更新，优化器重新创建。来源权重的 SHA-256 保存在 `settings.json` 与检查点中。
 
-## 3. 可选的 nuCraft 数据入口
+训练对有效查询计算占用 BCE，对已占用格计算三类条件 CE，两项等权相加。沿用原有均匀和类别分层采样。预测输出为 Free 的概率以及占用概率乘以三个条件类别概率。默认输出目录为 `runs/gt/conditional`，有 dev 时按语义 mIoU 选优。两个阶段未提供 dev 时按各自平均训练损失选优。
 
-如需使用项目生成的 nuCraft 数据，解压含 manifest.json 和 `scene-*/<token>.npz` 的完整 GT 包，另备对应 nuScenes 元数据、五路 Radar 文件和官方 splits.py。用下面的入口替代上面的产线清单准备步骤。
+如需从零训练的对照组，省略迁移参数并指定独立输出目录。中断恢复使用原准备目录和原输出目录，`--resume` 恢复完整训练状态，与 `--init-backbone` 互斥。
 
 ```bash
-python -m tools.prepare --root data/mini --version v1.0-mini --splits data/splits.py \
-  --gt-root data/gt-mini --resolution 0.4 --visibility completion --out runs/mini
-python -m tools.check_training_data runs/mini --device cpu
+python -m tools.fit runs/gt --device cuda --output runs/scratch
+# 仅在对应阶段需要续训时执行
+python -m tools.fit runs/pre --device cuda --resume
+python -m tools.fit runs/gt --device cuda --resume
 ```
 
-completion 保留所有已知占用，空闲仅取有 LOS 证据的格子。any、radar、lidar 分别限定为全部传感器可见并集、雷达可见并集、LiDAR 可见。无效原点不会贡献可见性。LOS 是几何估计，不能作为真实雷达探测率。此入口不读取原始 LiDAR 点云。旧的 B.npz 和旧版 prepared.json 与此格式不兼容。
+## 6. 评估与部署
 
-## 4. 人工启动训练和评估
-
-只有下面的 fit 命令会启动训练。使用单设备，默认 AdamW、7 个 epoch、学习率 0.0004、batch 4。CUDA 混合精度默认开启。首次运行使用第一条命令。中断后仅在同一数据和配置下用第二条恢复。不要同时运行两条。
+前两条命令需要独立 val 划分。评估可用 `--weights` 指定其他 Stage 2 权重。导出命令读取默认微调目录，打包为 `runs/gt/conditional/radar.zip`。部署环境需安装相同依赖。
 
 ```bash
-python -m tools.fit runs/line --device cuda
-# 仅续训时使用
-python -m tools.fit runs/line --device cuda --resume
+python -m rolls.eval.validate runs/gt --device cuda --split val
+python -m tools.verify_export runs/gt --device cuda
+python -m tools.bundle runs/gt
+python -m rolls.infer runs/gt/conditional/best.pt local/aligned.pcd --device cuda --out runs/pred
 ```
 
-输出在 runs/line/conditional。last.pt 用于按 epoch 恢复，best.pt 用于评估和部署。有 dev 时按三种占用类的平均 IoU 选模，无 dev 时按训练损失选模。建议保持 val 独立。
-
-```bash
-python -m rolls.eval.validate runs/line --split val --device cuda
-python -m tools.verify_export runs/line --device cuda
-python -m tools.bundle runs/line
-python -m rolls.infer runs/line/conditional/best.pt data/radar/001.pcd --device cuda --out predictions
-```
-
-评估结果写入 metrics-val.json，按有效体素累加混淆矩阵。部署包 radar.zip 只包含模型和推理代码。直接传入的 PCD 或 NPY 必须已对齐到参考车体系。需要额外应用外参时传入单帧 JSON。输出 XYZ 顺序的 uint8 NPY，类别为 0–3，255 只用于监督和评价。
+裸 PCD 和 NPY 须已对齐到参考车体系，或传含外参和位姿的 Radar JSON。预测文件为 XYZ 顺序的类别 ID，网格和类别信息见输出目录的 `protocol.json`。

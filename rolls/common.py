@@ -1,6 +1,7 @@
 """Shared run provenance. All paths are local unless explicitly committed."""
 import hashlib
 import json
+import math
 import os
 import platform
 import subprocess
@@ -15,12 +16,43 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
 
-def config(path):
+def _read_config(path):
     cfg = read_json(path)
     if "extends" in cfg:
-        cfg = {**config(Path(path).parent / cfg.pop("extends")), **cfg}
-    if min(cfg[k] for k in ("batch", "accumulate", "queries", "chunk", "lr", "epochs")) <= 0:
-        raise ValueError("Invalid training configuration")
+        base = _read_config(Path(path).parent / cfg.pop("extends"))
+        cfg = {**base, **cfg}
+    return cfg
+
+
+def config(path):
+    from rolls.data.transforms import Grid
+    cfg = _read_config(path)
+    stage = cfg.get("stage")
+    if stage not in ("stage1", "stage2"):
+        raise ValueError("Set stage to stage1 or stage2")
+    grid = cfg.get("grid") or {}
+    keys = ["batch", "accumulate", "epochs", "channels"]
+    keys += ["pairs"] if stage == "stage1" else ["queries", "chunk"]
+    params = ["lr", "weight_decay", "max_dt_ms"]
+    params += ["ray_offset", "height_pre", "height_post"] if stage == "stage1" else []
+    missing = ["grid."+k for k in ("lower", "shape", "size") if grid.get(k) is None]
+    missing += [k for k in keys+params+["seed", "amp", "features"] if cfg.get(k) is None]
+    if missing:
+        raise ValueError("Configure these fields before preparing data: " + ", ".join(missing))
+    Grid(**grid)
+    for k in keys:
+        if type(cfg[k]) is not int or cfg[k] <= 0:
+            raise ValueError(f"Expected positive integer {k}")
+    for k in params:
+        v = cfg[k]
+        if type(v) not in (int, float) or not math.isfinite(v) or v < 0 or (k in ("lr", "ray_offset") and not v):
+            raise ValueError(f"Invalid {k}")
+    if cfg["channels"] % 4 or type(cfg["seed"]) is not int or cfg["seed"] < 0:
+        raise ValueError("Need channels divisible by 4 and a nonnegative integer seed")
+    if not isinstance(cfg["features"], list) or not isinstance(cfg["amp"], bool):
+        raise ValueError("Expected feature list and boolean amp")
+    if stage == "stage2" and not isinstance(cfg.get("mapping"), dict):
+        raise ValueError("Configure the GT label mapping")
     return cfg
 
 

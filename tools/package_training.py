@@ -8,20 +8,22 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = """
 requirements.txt
-configs/base.json configs/nuscenes.json configs/debug.json manifests/example.jsonl
+configs/base.json configs/stage1.json configs/stage2.json
+manifests/example.jsonl manifests/stage1.example.jsonl
 rolls/__init__.py rolls/common.py rolls/runtime.py rolls/infer.py
-rolls/data/__init__.py rolls/data/hirain.py rolls/data/nuscenes.py rolls/data/occupancy.py
+rolls/data/__init__.py rolls/data/hirain.py
 rolls/data/prepared.py rolls/data/transforms.py
-rolls/multiframe/__init__.py rolls/multiframe/labels.py
+rolls/supervision/rays.py rolls/supervision/height.py
 rolls/supervision/__init__.py rolls/supervision/labels.py
 rolls/models/__init__.py rolls/models/points.py rolls/models/heads.py
-rolls/models/planes.py rolls/models/query.py rolls/models/tpv.py
+rolls/models/planes.py rolls/models/query.py rolls/models/tpv.py rolls/models/geometry.py
 rolls/engine/__init__.py rolls/engine/checkpoint.py rolls/engine/losses.py
 rolls/engine/sampling.py rolls/engine/train.py
 rolls/eval/__init__.py rolls/eval/profile.py rolls/eval/ssc.py rolls/eval/validate.py
-tools/__init__.py tools/prepare.py tools/pack.py tools/fit.py tools/synthetic.py
+tools/__init__.py tools/prepare.py tools/pack.py tools/fit.py
 tools/bundle.py tools/check_training_data.py tools/verify_export.py
-tests/__init__.py tests/test_pipeline.py
+tests/__init__.py tests/test_pipeline.py tests/test_stages.py tests/test_protocol.py tests/test_paired.py
+rolls/eval/geometry.py rolls/eval/paired.py
 """.split()
 
 
@@ -37,7 +39,7 @@ def package(out):
     files["SHA256SUMS"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
                                    for name, data in sorted(files.items())).encode()
     out.mkdir(parents=True, exist_ok=True)
-    stem = f"4D-ROLLS-Conditional-{rev[:12]}"
+    stem = f"4D-ROLLS-Training-{rev[:12]}"
     path = out/(stem+".zip")
     tmp = path.with_suffix(".tmp")
     with ZipFile(tmp, "w") as archive:

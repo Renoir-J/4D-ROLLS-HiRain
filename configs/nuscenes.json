@@ -1,8 +1,0 @@
-{
-  "extends": "base.json",
-  "dataset": "nuscenes",
-  "grid": {"lower": [0, -25.6, -1.8], "shape": [128, 128, 14], "size": 0.4},
-  "channels": 16,
-  "max_dt_ms": 100,
-  "visibility": "completion"
-}

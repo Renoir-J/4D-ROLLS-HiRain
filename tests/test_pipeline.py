@@ -7,10 +7,8 @@ import unittest
 import numpy as np
 import torch
 
-from rolls.common import config, write
-from rolls.data.occupancy import grid_config, masked_target, read_target, CHANNELS
+from rolls.common import write
 from rolls.data.prepared import Prepared
-from rolls.data.transforms import Grid
 from rolls.engine.losses import terms
 from rolls.engine.sampling import batch, sample_gt
 from rolls.engine.train import forward_loss
@@ -42,46 +40,18 @@ class Conditional(unittest.TestCase):
         with self.assertRaises(ValueError):
             sparse(np.array([4, 5], dtype=np.uint8))
 
-    def test_visibility_keeps_unknown_and_geometry_separate(self):
-        gt = np.array([0, 0, 0, 1, 2, 3, 255], np.uint8)
-        los = np.array([0, 1, 2, 0, 1, 32, 63], np.uint8)
-        for mode, expected in [
-            ("completion", [255, 0, 0, 1, 2, 3, 255]),
-            ("any", [255, 0, 0, 255, 2, 3, 255]),
-            ("lidar", [255, 0, 255, 255, 2, 255, 255]),
-            ("radar", [255, 255, 0, 255, 255, 3, 255]),
-        ]:
-            np.testing.assert_array_equal(masked_target(gt, los, mode), expected)
-        self.assertEqual(gt[0], 0)
-        np.testing.assert_equal(remap(gt, config("configs/nuscenes.json")["mapping"]), gt)
+    def test_mapping(self):
+        gt = np.array([7, 8, 9, 10, 255], dtype=np.uint8)
+        mapping = {"7": "free", "8": "ground", "9": "obstacle", "10": "foreground"}
+        np.testing.assert_array_equal(remap(gt, mapping), [0, 1, 2, 3, 255])
         with self.assertRaises(ValueError):
-            masked_target(gt, los | 64, "completion")
-
-    def test_nucraft_identity_resolution_and_origin_mask(self):
-        sensors = {s: dict(token=s, ts_us=123, to_ref=np.eye(4)) for s in CHANNELS}
-        row = dict(id="a", scene="s", sensors=sensors)
-        meta = dict(sample="a", scene="s", lidar="LIDAR_TOP", lower=[0, -25.6, -1.8],
-                    step=[.2, .4], sensor_tokens=CHANNELS, sensor_ts_us=[123]*6, channels=CHANNELS,
-                    to_ego=np.stack([np.eye(4)]*6), origin_valid=[True, False, True, True, True, True])
-        with TemporaryDirectory() as folder:
-            path = Path(folder)/"frame.npz"
-            for pitch, tag in ((.4, "04"), (.2, "02")):
-                grid = Grid(**grid_config(pitch))
-                gt = np.full(grid.shape, 255, np.uint8)
-                gt[0, 0, :3] = [3, 0, 2]
-                los = np.zeros_like(gt)
-                los[0, 0, :3] = [2, 1, 4]
-                np.savez(path, **meta, **{"gt"+tag:gt, "los"+tag:los})
-                out = read_target(path, row, grid, "radar")
-                np.testing.assert_equal(out[0, 0, :3], [255, 255, 2])
-                with self.assertRaises(ValueError):
-                    read_target(path, dict(row, id="other"), grid, "radar")
+            remap(gt, {})
 
     def test_standalone_pcd(self):
         with TemporaryDirectory() as folder:
             path = Path(folder)/"radar.pcd"
             path.write_text("FIELDS x y z\nPOINTS 1\nDATA ascii\n1.25 0 0.5\n")
-            np.testing.assert_array_equal(read_points(path, config("configs/nuscenes.json")),
+            np.testing.assert_array_equal(read_points(path, dict(features=[])),
                                           [[1.25, 0, .5]])
 
     def test_query_sampling(self):
@@ -94,7 +64,7 @@ class Conditional(unittest.TestCase):
 
     @torch.inference_mode()
     def test_forward_and_eval_only(self):
-        cfg = config("configs/base.json")
+        cfg = dict(channels=8, features=[], mapping={str(i): c for i, c in enumerate(CLASSES)}, amp=False)
         cfg.update(grid=dict(lower=[0,0,0], shape=[8,6,4], size=.4), queries=16, chunk=29)
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

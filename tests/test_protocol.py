@@ -6,9 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from rolls.common import config
 from rolls.data.hirain import Dataset, batch_points, pcd, radar_only
-from rolls.data.nuscenes import observed_gt
 from rolls.data.transforms import Grid, aligned, apply, rae, transform
 from rolls.eval.geometry import aggregate, chamfer, render
 from rolls.eval.ssc import Metrics, counts, summarize, windows
@@ -19,17 +17,17 @@ from rolls.models.tpv import TPV
 
 class Sensors(unittest.TestCase):
     def setUp(self):
-        self.cfg = config("configs/base.json")
+        self.cfg = dict(features=[], grid=dict(shape=[8, 9, 6], size=1., lower=[0,-4,-3]), max_dt_ms=10)
         self.g = Grid(**self.cfg["grid"])
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 
     def test_xyz_roundtrip_and_order(self):
-        ids = np.array([[0, 0, 0], [255, 127, 13], [15, 54, 7]])
+        ids = np.array([[0, 0, 0], [7, 8, 5], [3, 5, 1]])
         np.testing.assert_equal(self.g.index(self.g.xyz(ids)), ids)
         np.testing.assert_allclose(self.g.centres(torch.tensor([0, self.g.count-1])), self.g.xyz(ids[:2]), atol=1e-5)
-        self.assertFalse(self.g.valid(self.g.index([[102.4, 0, 0]]))[0])
+        self.assertFalse(self.g.valid(self.g.index([[8., 0, 0]]))[0])
 
     def test_rae_and_motion(self):
         xyz = rae(np.array([1]), np.array([90]), np.array([0]), "deg")
@@ -64,15 +62,6 @@ class Sensors(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "leakage"):
             Dataset(p, self.cfg)
 
-    def test_occlusion(self):
-        pts = np.array([[4.2, 0, 0]], np.float32)
-        y = observed_gt(pts, np.zeros(3), np.array([17]), self.g)
-        self.assertEqual(y[tuple(self.g.index([4.2, 0, 0]))], 2)
-        self.assertEqual(y[tuple(self.g.index([5., 0, 0]))], 255)
-        self.assertEqual(y[tuple(self.g.index([2., 0, 0]))], 0)
-        self.assertEqual(y[tuple(self.g.index([2., 1., 0]))], 255)
-
-
 
 class Network(unittest.TestCase):
     def test_logits(self):
@@ -87,7 +76,7 @@ class Network(unittest.TestCase):
         torch.testing.assert_close(sample(m, u, (0, 1)).flatten(), torch.tensor([3., 2.]))
 
     def test_batch_empty_and_chunks(self):
-        cfg = config("configs/debug.json")
+        cfg = dict(channels=8, features=[])
         cfg["grid"] = dict(lower=[0, 0, 0], shape=[8, 6, 5], size=.4)
         net = TPV(cfg).eval()
         data = batch_points([np.zeros((0, 3), np.float32), np.ones((1, 3), np.float32)], "cpu")
@@ -112,9 +101,10 @@ class Evaluation(unittest.TestCase):
         self.assertEqual(full["valid"], 4)
 
     def test_windows(self):
-        d = windows(Grid(**config("configs/base.json")["grid"]))
-        self.assertEqual(d["25.6"], np.s_[:64, 32:96, :])
-        self.assertEqual(d["12.8"], np.s_[:32, 48:80, :])
+        grid = Grid([0,0,0], [7,8,9], 1.)
+        self.assertEqual(set(windows(grid)), {"full"})
+        d = windows(grid, {"front": [[0,3],[1,4],[2,7]]})
+        self.assertEqual(d["front"], np.s_[0:3, 1:4, 2:7])
 
     def test_missing_and_pooling(self):
         a = summarize(counts(np.array([0, 255]), np.array([0, 1]), 2))

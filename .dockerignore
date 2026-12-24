@@ -3,13 +3,12 @@
 !configs/
 configs/**
 !configs/base.json
-!configs/debug.json
-!configs/nuscenes.json
 !rolls/
 !rolls/**/
 !rolls/**/*.py
 !tools/
 !tools/*.py
-!tools/acceptance.html
 !tests/
 !tests/*.py
+!configs/stage1.json
+!configs/stage2.json

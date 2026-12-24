@@ -6,6 +6,6 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 COPY rolls rolls
 COPY tools tools
 COPY tests tests
-COPY configs/base.json configs/debug.json configs/nuscenes.json configs/
+COPY configs/base.json configs/stage1.json configs/stage2.json configs/
 ENV OMP_NUM_THREADS=1 PYTHONUTF8=1
 CMD ["python", "-m", "unittest", "discover", "-s", "tests"]

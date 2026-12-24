@@ -8,7 +8,7 @@ from rolls.models.points import Points, pool
 from rolls.models.query import AXES, Query
 
 
-class TPV(nn.Module):
+class RadarField(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.grid = Grid(**cfg["grid"])
@@ -18,15 +18,28 @@ class TPV(nn.Module):
         self.points = Points(c, len(cfg["features"]))
         self.backbone = nn.ModuleList(PlaneNet(c) for _ in AXES)
         self.query = Query(c)
-        self.head = Heads(c)
+
+    def project(self, points, mask):
+        h, ijk = self.points(points, mask, self.lower, self.shape, self.grid.size)
+        return [pool(h, ijk, axes, self.grid.shape) for axes in AXES]
+
+    def refine(self, raw):
+        return [net(x) for net, x in zip(self.backbone, raw)]
 
     def encode(self, points, mask):
-        h, ijk = self.points(points, mask, self.lower, self.shape, self.grid.size)
-        return [net(pool(h, ijk, axes, self.grid.shape)) for net, axes in zip(self.backbone, AXES)]
+        return self.refine(self.project(points, mask))
 
     def decode(self, planes, xyz):
         normalized = 2*(xyz.float()-self.lower)/(self.shape*self.grid.size) - 1
         return self.head(self.query(planes, normalized))
+
+
+class TPV(RadarField):
+    """Conditional occupancy. Keep the existing inference state dict unchanged."""
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.head = Heads(cfg["channels"])
 
     def forward(self, points, mask, xyz):
         return self.decode(self.encode(points, mask), xyz)

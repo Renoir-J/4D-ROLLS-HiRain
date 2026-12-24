@@ -30,27 +30,23 @@ def summarize(cm):
                 accuracy=ratio(tp.sum(), gt.sum()))
 
 
-def windows(grid):
-    x, y, _ = grid.shape
+def windows(grid, regions=None):
+    """Optional named XYZ index boxes, upper bounds exclusive."""
     out = {"full": np.s_[:, :, :]}
-    for width in (12.8, 25.6, 51.2):
-        n = int(round(width/grid.size))
-        if n <= x and n <= y:
-            lo = (y-n)//2
-            out[f"{width:g}"] = np.s_[:n, lo:lo+n, :]
-    mid = int(round(25.6 / grid.size))
-    if mid < x:
-        out["near"] = np.s_[:mid, :, :]
-        out["far"] = np.s_[mid:, :, :]
+    for name, bounds in (regions or {}).items():
+        if (name == "full" or len(bounds) != 3 or
+                any(not (0 <= lo < hi <= n) for (lo, hi), n in zip(bounds, grid.shape))):
+            raise ValueError(f"Invalid evaluation region: {name}")
+        out[name] = tuple(slice(lo, hi) for lo, hi in bounds)
     return out
 
 
 class Metrics:
     """Accumulate the same valid voxels for semantic and occupancy scores."""
 
-    def __init__(self, grid):
+    def __init__(self, grid, regions=None):
         self.shape = grid.shape
-        self.slices = windows(grid)
+        self.slices = windows(grid, regions)
         self.cms = {key: np.zeros((4, 4), np.int64) for key in self.slices}
 
     def update(self, gt, prediction):

@@ -14,7 +14,9 @@ class Grid:
     def __post_init__(self):
         object.__setattr__(self, "shape", tuple(self.shape))
         object.__setattr__(self, "lower", tuple(self.lower))
-        if len(self.shape) != 3 or len(self.lower) != 3 or min(self.shape) <= 0 or self.size <= 0:
+        if (len(self.shape) != 3 or len(self.lower) != 3
+                or any(not isinstance(n, (int, np.integer)) or n <= 0 for n in self.shape)
+                or not np.isfinite(self.lower).all() or not np.isfinite(self.size) or self.size <= 0):
             raise ValueError("Invalid XYZ grid")
 
     @property

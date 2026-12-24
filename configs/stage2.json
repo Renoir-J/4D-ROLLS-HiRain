@@ -1,0 +1,7 @@
+{
+  "extends": "base.json",
+  "stage": "stage2",
+  "mapping": {"0":"free","1":"ground","2":"obstacle","3":"foreground","255":"ignore"},
+  "queries": null,
+  "chunk": null
+}

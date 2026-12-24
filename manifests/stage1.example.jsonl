@@ -1,0 +1,1 @@
+{"id":"f001","clip":"clipA","split":"train","ref_ns":100,"radar_ns":100,"radar":"radar/001.pcd","radar_to_ego":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],"lidar":"lidar/001.pcd","lidar_ns":100,"lidar_to_ego":[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]}

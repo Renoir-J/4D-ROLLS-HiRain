@@ -95,12 +95,36 @@ def load_frame(root, rec, cfg):
     target = remap(np.load(root / rec["gt"], allow_pickle=False), cfg["mapping"])
     if target.shape != grid.shape:
         raise ValueError("Offline GT grid mismatch")
+    fov = load_fov(root, rec, grid)
+    if fov is not None:
+        target[~fov] = IGNORE
+    return dict(id=rec["id"], radar=radar, target=target)
+
+
+def load_fov(root, rec, grid):
     if rec.get("fov"):
         fov = np.load(root / rec["fov"], allow_pickle=False)
         if fov.shape != grid.shape or not np.isin(fov, [0, 1]).all():
             raise ValueError("Invalid FoV mask")
-        target[~fov.astype(bool)] = IGNORE
-    return dict(id=rec["id"], radar=radar, target=target)
+        return fov.astype(bool)
+    return None
+
+
+def geometry_frame(root, rec, cfg):
+    from rolls.supervision.height import height_map
+    from rolls.supervision.rays import pairs
+
+    grid = Grid(**cfg["grid"])
+    radar = radar_only(root, rec, cfg)
+    lidar, origin, _ = cloud(root, rec, "lidar")
+    if "lidar_origin_ref" in rec:
+        origin = np.asarray(rec["lidar_origin_ref"], dtype=np.float32)
+        if origin.shape != (3,) or not np.isfinite(origin).all():
+            raise ValueError("Expected finite XYZ for lidar_origin_ref")
+    fov = load_fov(root, rec, grid)
+    queries, _ = pairs(lidar, origin, grid, cfg["ray_offset"], fov)
+    height, hmask = height_map(radar, lidar, grid, fov)
+    return dict(radar=radar, pairs=queries, height=height, hmask=hmask)
 
 
 def batch_points(arrays, device):
@@ -120,11 +144,12 @@ class Dataset:
         self.root, self.cfg = path.parent, cfg
         self.rows = [json.loads(s) for s in path.read_text(encoding="utf-8-sig").splitlines() if s.strip()]
         self.splits = {k: [] for k in ("train", "dev", "val", "test")}
+        self.pretrain = cfg.get("stage") == "stage1"
         seen, ids, scans = {}, set(), set()
         for row in self.rows:
             split = row["split"]
-            if bool(row.get("synthetic")) != bool(cfg.get("synthetic")):
-                raise ValueError("Keep real and synthetic runs separate")
+            if split not in self.splits:
+                raise ValueError(f"Unknown split {split}")
             if not re.fullmatch(r"[A-Za-z0-9_-]+", row["id"]) or row["id"].lower() in ids:
                 raise ValueError("Unsafe or repeated frame ID")
             ids.add(row["id"].lower())
@@ -134,30 +159,35 @@ class Dataset:
                 token = (key, str(row[key]).strip().casefold())
                 if not token[1] or seen.setdefault(token, split) != split:
                     raise ValueError(f"Split leakage or empty {key}")
-            if abs(row["radar_ns"] - row["ref_ns"]) > cfg["max_dt_ms"] * 1e6:
-                raise ValueError("Out of sync radar")
-            aligned(row, "radar")
+            for sensor in (("radar", "lidar") if self.pretrain else ("radar",)):
+                if not row.get(sensor):
+                    raise ValueError(f"Missing {sensor} in {row['id']}")
+                if abs(row[sensor+"_ns"] - row["ref_ns"]) > cfg["max_dt_ms"] * 1e6:
+                    raise ValueError(f"Out of sync {sensor}")
+                aligned(row, sensor)
             scan = (self.root / row["radar"]).resolve()
             if scan in scans:
                 raise ValueError("Duplicate radar scan")
             scans.add(scan)
             self.splits[split].append(row)
-        if not self.splits["train"] or not self.splits["val"]:
-            raise ValueError("Separate training and validation clips required")
+        if not self.splits["train"]:
+            raise ValueError("Training split required")
         self.hashes = {k: digest(v) for k, v in self.splits.items()}
         self.hash = digest(self.hashes)
 
     def frame(self, row):
+        if self.pretrain:
+            return geometry_frame(self.root, row, self.cfg)
         return load_frame(self.root, row, self.cfg)
 
     def audit_files(self):
         files, owners = {}, {}
         for row in self.rows:
-            for key in ("radar", "gt", "fov"):
+            for key in ("radar", "lidar" if self.pretrain else "gt", "fov"):
                 if not row.get(key):
                     continue
                 h = file_hash(self.root / row[key])
-                if key == "radar" and owners.setdefault((key, h), row["split"]) != row["split"]:
+                if key in ("radar", "lidar") and owners.setdefault((key, h), row["split"]) != row["split"]:
                     raise ValueError(f"Duplicate {key} content across splits")
                 files.setdefault(row["id"], {})[key] = h
         return files
