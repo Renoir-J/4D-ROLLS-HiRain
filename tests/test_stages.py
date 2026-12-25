@@ -13,13 +13,14 @@ from rolls.common import config, file_hash, read_json, write
 from rolls.data.prepared import Prepared
 from rolls.data.transforms import Grid
 from rolls.engine import checkpoint
+from rolls.engine.losses import geometry_terms
 from rolls.engine.sampling import batch
 from rolls.engine.train import forward_loss, objective, train
 from rolls.eval.validate import evaluate
 from rolls.models.geometry import GeometryTPV
 from rolls.models.tpv import TPV
 from rolls.runtime import load_network
-from rolls.supervision.rays import pairs
+from rolls.supervision.rays import pairs, sample_pairs
 from tools.check_training_data import check
 from tools.pack import pack
 from tools.prepare import prepare
@@ -35,9 +36,7 @@ def fixture(root, stage):
     shapes = dict(stage1=[8, 6, 4], stage2=[9, 7, 5])
     cfg.update(grid=dict(lower=[0, -3, -2], shape=shapes[stage], size=1.),
                channels=8, batch=1, accumulate=2, max_dt_ms=10, lr=.002, epochs=1, amp=False)
-    if stage == "stage1":
-        cfg["pairs"] = 4
-    else:
+    if stage == "stage2":
         cfg.update(queries=12, chunk=61)
     write(root/"config.json", cfg)
     rows = []
@@ -96,6 +95,59 @@ class Stages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Asynchronous"):
             prepare(a)
 
+    def test_max_pairs_config(self):
+        a = fixture(self.root/"pre", "stage1")
+        cfg = read_json(a.config)
+        self.assertIsNone(cfg.pop("max_pairs"))
+        write(a.config, cfg)
+        self.assertIsNone(config(a.config)["max_pairs"])
+        for value in (0, -1, 1.5, True, "4"):
+            write(a.config, dict(cfg, max_pairs=value))
+            with self.assertRaisesRegex(ValueError, "max_pairs"):
+                config(a.config)
+        write(a.config, dict(cfg, pairs=2))
+        with self.assertRaisesRegex(ValueError, "max_pairs"):
+            config(a.config)
+        write(a.config, dict(cfg, max_pairs=2))
+        prepare(a)
+        ds = Prepared(a.out)
+        self.assertEqual(ds.rows[0]["pairs"], 3)
+        data = batch(ds, ds.rows[:1], np.random.default_rng(0), "cpu")
+        self.assertEqual(data[3].tolist(), [[0, 1, 0, 1]])
+
+    def test_optional_cap_without_replacement(self):
+        q = np.arange(60, dtype=np.float32).reshape(10, 2, 3)
+        rng = np.random.default_rng(3)
+        for limit in (None, 10, 20):
+            xyz, labels = sample_pairs(q, limit, rng)
+            np.testing.assert_array_equal(xyz, q.reshape(-1, 3))
+            np.testing.assert_array_equal(labels, [0, 1] * 10)
+        xyz, labels = sample_pairs(q, 7, rng)
+        idx = (xyz[::2, 0] / 6).astype(int)
+        self.assertEqual(len(np.unique(idx)), 7)
+        np.testing.assert_array_equal(xyz.reshape(-1, 2, 3), q[idx])
+        np.testing.assert_array_equal(labels, [0, 1] * 7)
+        self.assertEqual(sample_pairs(q[:0], 7, rng)[0].shape, (0, 3))
+
+    def test_mixed_pair_counts_ignore_padding(self):
+        a = fixture(self.root/"pre", "stage1")
+        (a.manifest.parent/"l1.pcd").write_text("FIELDS x y z\nPOINTS 1\nDATA ascii\n2 0 0\n")
+        prepare(a)
+        ds = Prepared(a.out)
+        data = batch(ds, ds.rows[:2], np.random.default_rng(4), "cpu")
+        xyz, labels, height, hmask = data[2:]
+        self.assertEqual(xyz.shape, (2, 6, 3))
+        self.assertEqual(labels.tolist(), [[0, 1]*3, [0, 1, 255, 255, 255, 255]])
+        logits, before, after = GeometryTPV(ds.cfg)(*data[:3])
+        logits.retain_grad()
+        loss = geometry_terms((logits, before, after), labels, height, hmask)["geometry"]
+        valid = labels != 255
+        expected = torch.nn.functional.binary_cross_entropy_with_logits(logits[valid], labels[valid].float())
+        torch.testing.assert_close(loss, expected)
+        loss.backward()
+        self.assertEqual(logits.grad[~valid].count_nonzero().item(), 0)
+        self.assertEqual(logits.grad[valid].count_nonzero().item(), 8)
+
     def test_geometry_supervision(self):
         a = fixture(self.root/"pre", "stage1")
         prepare(a)
@@ -108,7 +160,8 @@ class Stages(unittest.TestCase):
         np.testing.assert_allclose(sample["pairs"][0], [[2.9,0,0],[3.1,0,0]])
         model = GeometryTPV(ds.cfg)
         data = batch(ds, ds.rows[:1], np.random.default_rng(2), "cpu")
-        self.assertEqual(data[3].tolist(), [[0,1]*ds.cfg["pairs"]])
+        self.assertIsNone(ds.cfg["max_pairs"])
+        self.assertEqual(data[3].tolist(), [[0, 1] * len(sample["pairs"])])
         losses = forward_loss(model, data)
         self.assertEqual(set(losses), {"geometry", "height_pre", "height_post"})
         loss = objective(losses, ds.cfg)

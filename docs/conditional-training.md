@@ -19,7 +19,7 @@ cp configs/base.json configs/stage1.json configs/stage2.json local/configs/
 
 ## 2. 填写本地配置
 
-修改 `local/configs/` 下的副本，补齐所有 `null`。两阶段分别读取各自的 JSON，`extends` 相对于配置文件解析，子配置按顶层字段覆盖基础配置。若两阶段网格不同，请在子配置填写完整的 `grid` 对象。
+修改 `local/configs/` 下的副本，补齐除 `max_pairs` 以外的 `null`。两阶段分别读取各自的 JSON，`extends` 相对于配置文件解析，子配置按顶层字段覆盖基础配置。若两阶段网格不同，请在子配置填写完整的 `grid` 对象。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -29,7 +29,8 @@ cp configs/base.json configs/stage1.json configs/stage2.json local/configs/
 | `channels` | 三平面特征通道数，须为 4 的倍数。迁移时两阶段保持一致 |
 | `batch`、`accumulate`、`epochs`、`lr` | 微批大小、梯度累积次数、训练轮数和学习率，各阶段可独立设置 |
 | `seed`、`amp`、`weight_decay` | 随机种子、CUDA 混合精度开关和 AdamW 权重衰减 |
-| Stage 1 的 `pairs`、`ray_offset` | 每帧抽取的射线对数和沿射线的单侧偏移量（米）。每对产生两个查询 |
+| Stage 1 的 `max_pairs` | 每帧有效射线对上限。默认 `null` 或省略表示全用。设为正整数时仅对超出上限的帧无放回随机抽样 |
+| Stage 1 的 `ray_offset` | 沿射线的单侧偏移量（米）。每对产生两个查询 |
 | Stage 1 的 `height_pre`、`height_post` | XY 平面卷积前后两项高度 MSE 的权重，可设为 0 |
 | Stage 2 的 `mapping`、`queries`、`chunk` | 源标签 ID 到类别的映射、每帧训练采样数、预测分块大小 |
 | 可选 `regions` | 评估默认用全网格。可另设区域名到三个轴的半开索引区间的映射，格式为 `[[x0,x1],[y0,y1],[z0,z1]]` |
@@ -47,6 +48,8 @@ cp configs/base.json configs/stage1.json configs/stage2.json local/configs/
 ## 4. Stage 1 几何预训练
 
 对 LiDAR 回波 p 和单位射线方向 u，取 p − r·u 为空闲、p + r·u 为占用。偏移 r 由 `ray_offset` 设置。过滤越界、视野外、同体素及相互冲突的查询对。高度取每个 XY 格内 LiDAR 的最大 z 减网格 z 下界，仅在同时有 Radar 和 LiDAR 的格子上监督。训练跳过没有有效 Radar 或没有可用查询对的帧。
+
+同一批内按最长帧补齐查询，补齐位置标 255，不计入表面 BCE。每帧不会重复采样来凑数。`max_pairs` 不影响高度监督。旧配置请将 `pairs` 改为 `max_pairs`，再用新目录执行 `tools.prepare`。准备文件中每帧的 `pairs` 仍表示过滤后的实际对数。
 
 损失为表面 BCE 加上两个加权高度 MSE。模型没有语义头，训练不需要 LiDAR Teacher。训练时会更新点特征、三平面 CNN、查询网络和几何辅助头。
 

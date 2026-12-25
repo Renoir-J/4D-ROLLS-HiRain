@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from rolls.common import digest, read_json
+from rolls.common import digest, read_json, validate_pair_limit
 from rolls.data.transforms import Grid
 from rolls.supervision.labels import CLASSES, GEOMETRY_SCHEMA, IGNORE, SCHEMA
 
@@ -16,6 +16,8 @@ class Prepared:
         self.cfg, self.rows = meta["config"], meta["rows"]
         self.stage = self.cfg.get("stage", "stage2")
         self.pretrain = self.stage == "stage1"
+        if self.pretrain:
+            validate_pair_limit(self.cfg)
         self.schema = GEOMETRY_SCHEMA if self.pretrain else SCHEMA
         if (self.stage not in ("stage1", "stage2") or meta.get("schema") != self.schema
                 or (not self.pretrain and meta.get("classes") != list(CLASSES))):

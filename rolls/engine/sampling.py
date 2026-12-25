@@ -27,8 +27,15 @@ def batch(ds, rows, rng, device):
     frames = [ds.training(row["id"]) for row in rows]
     points, mask = batch_points([f["radar"] for f in frames], device)
     if ds.pretrain:
-        samples = [sample_pairs(f["pairs"], ds.cfg["pairs"], rng) for f in frames]
-        xyz, labels = (torch.from_numpy(np.stack(a)).to(device) for a in zip(*samples))
+        samples = [sample_pairs(f["pairs"], ds.cfg.get("max_pairs"), rng) for f in frames]
+        # Only real queries participate in BCE. Never repeat a pair to fill a batch.
+        width = max(len(y) for _, y in samples)
+        xyz = np.zeros((len(frames), width, 3), np.float32)
+        labels = np.full((len(frames), width), IGNORE, np.int64)
+        for i, (coords, y) in enumerate(samples):
+            xyz[i, :len(y)] = coords
+            labels[i, :len(y)] = y
+        xyz, labels = torch.from_numpy(xyz).to(device), torch.from_numpy(labels).to(device)
         height, hmask = (torch.from_numpy(np.stack([f[k] for f in frames])).to(device)
                          for k in ("height", "hmask"))
         return points, mask, xyz, labels, height, hmask

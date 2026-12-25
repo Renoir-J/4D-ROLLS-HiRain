@@ -24,6 +24,14 @@ def _read_config(path):
     return cfg
 
 
+def validate_pair_limit(cfg):
+    if "pairs" in cfg:
+        raise ValueError("Replace Stage 1 config 'pairs' with 'max_pairs' and prepare a new run")
+    limit = cfg.get("max_pairs")
+    if limit is not None and (type(limit) is not int or limit <= 0):
+        raise ValueError("max_pairs must be null or a positive integer")
+
+
 def config(path):
     from rolls.data.transforms import Grid
     cfg = _read_config(path)
@@ -32,7 +40,11 @@ def config(path):
         raise ValueError("Set stage to stage1 or stage2")
     grid = cfg.get("grid") or {}
     keys = ["batch", "accumulate", "epochs", "channels"]
-    keys += ["pairs"] if stage == "stage1" else ["queries", "chunk"]
+    if stage == "stage1":
+        validate_pair_limit(cfg)
+        cfg.setdefault("max_pairs", None)
+    else:
+        keys += ["queries", "chunk"]
     params = ["lr", "weight_decay", "max_dt_ms"]
     params += ["ray_offset", "height_pre", "height_post"] if stage == "stage1" else []
     missing = ["grid."+k for k in ("lower", "shape", "size") if grid.get(k) is None]

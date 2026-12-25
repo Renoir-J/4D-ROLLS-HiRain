@@ -1,7 +1,7 @@
 {
   "extends": "base.json",
   "stage": "stage1",
-  "pairs": null,
+  "max_pairs": null,
   "ray_offset": 0.1,
   "height_pre": 0.1,
   "height_post": 0.1

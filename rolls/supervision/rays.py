@@ -25,8 +25,8 @@ def pairs(points, origin, grid, offset=.1, fov=None):
     return q[keep].astype(np.float32), info
 
 
-def sample_pairs(q, n, rng):
-    if len(q) == 0:
-        return np.zeros((n*2, 3), np.float32), np.full(n*2, 255, np.int64)
-    idx = rng.choice(len(q), n, replace=len(q) < n)
-    return q[idx].reshape(-1, 3), np.tile([0, 1], n)
+def sample_pairs(q, max_pairs, rng):
+    """Keep all valid ray pairs unless this frame exceeds the optional cap."""
+    if max_pairs is not None and len(q) > max_pairs:
+        q = q[rng.choice(len(q), max_pairs, replace=False)]
+    return q.reshape(-1, 3), np.tile(np.array([0, 1], dtype=np.int64), len(q))
