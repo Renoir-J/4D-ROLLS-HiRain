@@ -40,10 +40,12 @@ cp configs/base.json configs/stage1.json configs/stage2.json local/configs/
 参考 `manifests/stage1.example.jsonl` 和 `manifests/example.jsonl`。每行表示同一参考时刻，文件路径相对于该清单。模板里的单位矩阵与时间戳仅示意格式。所有坐标用米，所有时间戳用纳秒。
 
 - 两阶段都需要唯一的 `id`、连续片段 `clip`、`split`、`ref_ns`、`radar`、`radar_ns` 和 `radar_to_ego`。可加 `scene`。帧 ID 使用英文字母、数字、下划线和短横线。至少提供 train，另可指定 dev、val、test。同一片段或场景不得跨划分。跨阶段自行隔离最终评测片段，避免在预训练中见到它们。
-- Stage 1 另需 `lidar`、`lidar_ns` 和 `lidar_to_ego`，无需类别或 GT。两路点云支持含 x、y、z 的 ASCII 或 binary PCD，也可用 N×3 NPY。压缩 PCD 需先转换。可用 `radar_fields`、`lidar_fields` 映射实际字段名。
+- Stage 1 另需 `lidar`、`lidar_ns` 和 `lidar_to_ego`，无需类别或 GT。两路点云支持含 x、y、z 的 ASCII、binary 或 binary_compressed PCD，也可用 N×3 NPY。压缩格式依赖 python-lzf。可用 `radar_fields`、`lidar_fields` 映射实际字段名。
 - 各传感器的 `*_to_ego` 是采集时刻传感器到车体的 4×4 刚体变换。异步时提供 `world_from_ref`、`world_from_radar`，Stage 1 同时提供 `world_from_lidar`。点和射线原点一起变换到参考车体系。若点已经对齐到参考系，使用单位矩阵、统一参考时间，且用 `lidar_origin_ref` 指定真实 LiDAR 原点的 XYZ。省略时由外参和位姿求原点。
 - Stage 2 另需 `gt`，为参考系下与网格同形的 XYZ 整数 NPY。只加载 Radar 和 GT 及可选掩码。通过 `mapping` 映射为 0 空闲、1 地面、2 障碍物、3 前景、255 忽略。未知空间标 255。两阶段均支持同形的 0/1 NPY `fov`，0 表示排除。
 - 准备过程会记录配置和文件校验值。数据、配置或划分变更后请使用新目录。可选运行 `python -m tools.pack PREPARED_DIR` 生成内存映射缓存。
+
+MSC-RAD4R 的单帧自车运动补偿见 `docs/msc-stage0.md`。该路径通过 `msc_poses` 提供逐列射线原点，不能再指定 `lidar_origin_ref`。其他数据的原点和位姿规则保持不变。
 
 ## 4. Stage 1 几何预训练
 

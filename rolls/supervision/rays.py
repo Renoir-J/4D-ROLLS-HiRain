@@ -5,6 +5,9 @@ def pairs(points, origin, grid, offset=.1, fov=None):
     """Drop boundary pairs, invalid ranges and contradictory voxel supervision."""
     if offset <= 0:
         raise ValueError("Positive offset required")
+    origin = np.asarray(origin)
+    if origin.shape not in ((3,), points.shape):
+        raise ValueError("Expected one XYZ origin or one per return")
     d = points - origin
     r = np.linalg.norm(d, axis=1)
     ok = np.isfinite(r) & (r > offset)

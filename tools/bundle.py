@@ -8,7 +8,7 @@ from rolls.runtime import load_network
 
 SOURCE = [
     "rolls/__init__.py", "rolls/common.py", "rolls/infer.py", "rolls/runtime.py",
-    "rolls/data/__init__.py", "rolls/data/hirain.py", "rolls/data/transforms.py",
+    "rolls/data/__init__.py", "rolls/data/hirain.py", "rolls/data/pcd.py", "rolls/data/transforms.py",
     "rolls/engine/__init__.py", "rolls/engine/checkpoint.py",
     "rolls/supervision/__init__.py", "rolls/supervision/labels.py",
     "rolls/models/__init__.py", "rolls/models/points.py", "rolls/models/tpv.py",

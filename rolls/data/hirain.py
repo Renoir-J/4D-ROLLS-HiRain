@@ -8,37 +8,9 @@ import torch
 from torch.nn.utils.rnn import pad_sequence
 
 from rolls.common import digest, file_hash, read_json
+from rolls.data.pcd import pcd
 from rolls.data.transforms import Grid, aligned, apply, rae
 from rolls.supervision.labels import IGNORE, remap
-
-
-def pcd(path):
-    with open(path, "rb") as f:
-        header = {}
-        while "DATA" not in header:
-            line = f.readline()
-            if not line:
-                raise ValueError("Missing PCD DATA")
-            fields = line.decode("ascii").split()
-            if fields and not fields[0].startswith("#"):
-                header[fields[0].upper()] = fields[1:]
-        names = header["FIELDS"]
-        counts = list(map(int, header.get("COUNT", ["1"] * len(names))))
-        n = int(header["POINTS"][0]) if "POINTS" in header else int(header["WIDTH"][0])*int(header["HEIGHT"][0])
-        mode = header["DATA"][0]
-        if mode == "ascii":
-            a = np.loadtxt(f, ndmin=2) if n else np.empty((0, sum(counts)))
-            if a.shape != (n, sum(counts)):
-                raise ValueError("Bad PCD shape")
-            return {name: a[:, i] for name, i, count in zip(names, np.cumsum([0]+counts), counts) if count == 1}
-        if mode != "binary":
-            raise ValueError("Convert compressed PCD to binary or ASCII first")
-        dtype = [(name, "<" + typ.lower() + size, (count,))
-                 for name, typ, size, count in zip(names, header["TYPE"], header["SIZE"], counts, strict=True)]
-        a = np.fromfile(f, dtype=dtype, count=n)
-        if len(a) != n:
-            raise ValueError("Truncated PCD")
-        return {name: a[name][:, 0] for name, count in zip(names, counts) if count == 1}
 
 
 def columns(path):
@@ -63,6 +35,12 @@ def columns(path):
 
 def cloud(root, rec, sensor, features=()):
     fields = columns(root / rec[sensor])
+    if sensor == "lidar" and "msc_poses" in rec:
+        from rolls.msc.deskew import load
+        if features or "lidar_origin_ref" in rec or "world_from_ref" in rec or not np.allclose(
+                aligned(rec, sensor), np.eye(4)):
+            raise ValueError("MSC LiDAR is already deskewed with per-return origins")
+        return load(root, rec, fields)
     names = rec.get(sensor + "_fields", {})
     def get(key):
         return np.asarray(fields[names.get(key, key)], dtype=np.float64)
@@ -162,7 +140,14 @@ class Dataset:
             for sensor in (("radar", "lidar") if self.pretrain else ("radar",)):
                 if not row.get(sensor):
                     raise ValueError(f"Missing {sensor} in {row['id']}")
-                if abs(row[sensor+"_ns"] - row["ref_ns"]) > cfg["max_dt_ms"] * 1e6:
+                check_ns = row[sensor+"_ns"]
+                if sensor == "lidar" and "msc_poses" in row:
+                    from rolls.msc.match import MID, LIMIT
+                    check_ns = row["scan_start_ns"] + MID
+                    if (row["ref_ns"] != row["radar_ns"] or row["lidar_ns"] != row["ref_ns"]
+                            or abs(check_ns-row["ref_ns"]) > LIMIT):
+                        raise ValueError("Invalid MSC reference or midpoint")
+                if abs(check_ns - row["ref_ns"]) > cfg["max_dt_ms"] * 1e6:
                     raise ValueError(f"Out of sync {sensor}")
                 aligned(row, sensor)
             scan = (self.root / row["radar"]).resolve()

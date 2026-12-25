@@ -11,7 +11,9 @@ requirements.txt
 configs/base.json configs/stage1.json configs/stage2.json
 manifests/example.jsonl manifests/stage1.example.jsonl
 rolls/__init__.py rolls/common.py rolls/runtime.py rolls/infer.py
-rolls/data/__init__.py rolls/data/hirain.py
+rolls/data/__init__.py rolls/data/hirain.py rolls/data/pcd.py
+rolls/msc/__init__.py rolls/msc/match.py rolls/msc/deskew.py rolls/msc/motion.py rolls/msc/stage0.py
+docs/msc-stage0.md tests/test_msc.py
 rolls/data/prepared.py rolls/data/transforms.py
 rolls/supervision/rays.py rolls/supervision/height.py
 rolls/supervision/__init__.py rolls/supervision/labels.py
